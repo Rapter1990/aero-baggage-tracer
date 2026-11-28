@@ -1,11 +1,10 @@
 """Seeds one sample journey and the recovery capacity of its legs. Safe to run again.
 
-    docker compose run --rm seed
+    python docker/tools/seed.py
 """
 
-import os
-
 from aerotrace import (
+    EXPORT_TOKEN,
     GATEWAY,
     JOURNEY,
     bearer,
@@ -17,6 +16,7 @@ from aerotrace import (
     run,
     token,
     wait_for_eureka,
+    wait_for_gateway,
 )
 
 BAG_TAG = "9900000001"
@@ -29,7 +29,7 @@ def leg_ids(bag_tag):
     status, body = call(
         "GET",
         f"{JOURNEY}/internal/v1/export/bags?after={after}&size=1",
-        headers={"X-Service-Token": os.environ["SEARCH_EXPORT_SERVICE_TOKEN"]},
+        headers={"X-Service-Token": EXPORT_TOKEN},
     )
     items = expect("read the leg ids from the journey export", status, body, 200)["items"]
     if not items or items[0]["bagTag"] != bag_tag:
@@ -44,6 +44,7 @@ def main():
 
     agent = token("dummy.agent")
     admin = token("dummy.admin")
+    wait_for_gateway(agent)
 
     created = register_bag(agent, BAG_TAG)
     print(f"Bag {BAG_TAG}: {'registered' if created else 'already there'}")

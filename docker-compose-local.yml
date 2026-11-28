@@ -179,6 +179,13 @@ services:
   loki:
     image: grafana/loki:latest
     container_name: loki
+    # The image has no shell; loki itself asks its own /ready endpoint.
+    healthcheck:
+      test: ["CMD", "/usr/bin/loki", "-health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
     restart: unless-stopped
     command: ["-config.file=/etc/loki/loki.yaml"]
     volumes:
@@ -188,6 +195,7 @@ services:
       - aerotrace
 
   otel-collector:
+    # No healthcheck: the image has no shell and no health command to run one with.
     image: otel/opentelemetry-collector-contrib:latest
     container_name: otel-collector
     ports:

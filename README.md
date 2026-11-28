@@ -159,6 +159,7 @@ Notes on keys:
 | Need | Value |
 |---|---|
 | Docker | Docker Desktop or Engine with BuildKit and Compose v2 (tested with 2.33.1). No local Java or Maven |
+| Python | Python 3, standard library only, for the seed and demo scripts (not needed to run the stack). On Linux and macOS the command may be `python3` |
 | Memory for Docker | 8 GB (tested; the running containers used about 5.5 GB) |
 | Free disk | Plan for about 20 GB of images, build cache and volumes (an estimate, not measured) |
 | Network | The first build downloads base images and Maven dependencies. No registry login |
@@ -176,26 +177,29 @@ The command builds the images from your working tree, starts everything and retu
 
 | Topic | What to know |
 |---|---|
-| Readiness | Every long-running container has a healthcheck. Loki and the OpenTelemetry Collector have no shell or health command, so `loki-ready` and `otel-collector-ready` check them from outside; if one of these is unhealthy, look at `loki` or `otel-collector` |
+| Readiness | Every long-running container has a healthcheck except `otel-collector`: its stock image has no shell and no health command, so `--wait` only sees that it is running. If traces, metrics or logs are missing, read `docker compose logs otel-collector`. Loki is checked with `loki -health`. Both Compose files do this |
+| First minute | Right after start-up, and after a service restarts, the gateway can answer `500` for that service for about half a minute, until its copy of the registry has it. The seed and demo scripts wait for this |
 | Eureka | `http://localhost:8761` (user and password `eureka`) lists, as `UP`: `API-GATEWAY`, `CONFIG-SERVER`, `IDENTITY-SERVICE`, `JOURNEY-SERVICE`, `RISK-STREAMS-SERVICE`, `RECOVERY-SERVICE`, `CAPACITY-SERVICE`, `SEARCH-SERVICE`, `NOTIFICATION-SERVICE`. This can take a minute after the containers are healthy |
 | Published images | Once CI publishes them (issue #20): put `AEROTRACE_PULL_POLICY=always`, `REGISTRY` and `TAG` in `.env`, then `docker compose up -d --no-build --wait`. Keep them there: without them, a later `docker compose up` builds your working tree again |
 
 ### Seed data and the duplicate/late scan demo
 
+With the stack running:
+
 ```bash
-docker compose run --rm seed
+python docker/tools/seed.py
 ```
 
 ```bash
-docker compose run --rm demo
+python docker/tools/demo.py
 ```
 
 | Command | What it does |
 |---|---|
-| `seed` | Waits for the services in Eureka. Registers bag `9900000001` (IST-FRA-LHR, passenger `dummy.passenger`) and gives each of its legs 5 recovery slots, through the APIs. A second run adds nothing |
+| `seed` | Waits for the services in Eureka and for the gateway to route to them. Registers bag `9900000001` (IST-FRA-LHR, passenger `dummy.passenger`) and gives each of its legs 5 recovery slots, through the APIs. A second run adds nothing |
 | `demo` | Registers a new bag, sends a scan twice with one `Idempotency-Key` (the second is `duplicate: true`, one change, one audit row), then a scan 30 minutes old (kept in the audit, flagged late, journey unchanged). Exits non-zero if any check fails. Repeatable |
 
-Both need the dev accounts below (`LIQUIBASE_CONTEXTS=dev`, the Compose default). The scripts are in [docker/tools](docker/tools). For late, duplicate and out-of-order input to the Kafka consumers only, see [kafka/replay](kafka/replay/README.md).
+Both need the dev accounts below (`LIQUIBASE_CONTEXTS=dev`, the Compose default). They call the published ports (8080, 1113, 8761) and use the dev-only defaults of `docker-compose.yml`. They do not read `.env`: if you override `DEV_ACCOUNT_PASSWORD`, `SEARCH_EXPORT_SERVICE_TOKEN`, `EUREKA_USER` or `EUREKA_PASSWORD`, set the same variable in your shell. The scripts are in [docker/tools](docker/tools). For late, duplicate and out-of-order input to the Kafka consumers only, see [kafka/replay](kafka/replay/README.md).
 
 ### Stop and reset
 

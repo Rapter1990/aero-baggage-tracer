@@ -5,9 +5,9 @@
 # (pull_policy: build). Once CI publishes them (#20), pull instead: put AEROTRACE_PULL_POLICY=always,
 # REGISTRY and TAG in .env (every later command needs them, or it builds over the pulled tag), then
 #   docker compose up -d --no-build --wait
-# Sample data and the duplicate/late scan demo (docker/tools):
-#   docker compose run --rm seed
-#   docker compose run --rm demo
+# Sample data and the duplicate/late scan demo run on the host (Python 3, no packages):
+#   python docker/tools/seed.py
+#   python docker/tools/demo.py
 # Inside the network services use the `compose` profile endpoints (kafka:9092, redis:6379,
 # postgres:5432). Redis and Postgres are internal only; Kafka is reachable from the host on
 # localhost:29092.
@@ -696,6 +696,13 @@ services:
   loki:
     image: grafana/loki:latest
     container_name: loki
+    # The image has no shell; loki itself asks its own /ready endpoint.
+    healthcheck:
+      test: ["CMD", "/usr/bin/loki", "-health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
     restart: unless-stopped
     command: ["-config.file=/etc/loki/loki.yaml"]
     volumes:
@@ -705,6 +712,7 @@ services:
       - aerotrace
 
   otel-collector:
+    # No healthcheck: the image has no shell and no health command to run one with.
     image: otel/opentelemetry-collector-contrib:latest
     container_name: otel-collector
     restart: unless-stopped
@@ -714,42 +722,6 @@ services:
     depends_on:
       - tempo
       - loki
-    networks:
-      - aerotrace
-
-  # Readiness of Loki, whose image has no shell and no health command: healthy when /ready answers.
-  loki-ready:
-    image: busybox:latest
-    container_name: loki-ready
-    restart: unless-stopped
-    init: true
-    command: ["tail", "-f", "/dev/null"]
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://loki:3100/ready"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 60s
-    depends_on:
-      - loki
-    networks:
-      - aerotrace
-
-  # Readiness of the collector (same reason), through its health_check extension.
-  otel-collector-ready:
-    image: busybox:latest
-    container_name: otel-collector-ready
-    restart: unless-stopped
-    init: true
-    command: ["tail", "-f", "/dev/null"]
-    healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://otel-collector:13133/"]
-      interval: 10s
-      timeout: 5s
-      retries: 12
-      start_period: 60s
-    depends_on:
-      - otel-collector
     networks:
       - aerotrace
 
@@ -851,39 +823,6 @@ services:
     depends_on:
       prometheus:
         condition: service_healthy
-    networks:
-      - aerotrace
-
-  # Sample data and the duplicate/late scan demo, through the APIs with the dev accounts. They are
-  # not part of the stack (profile "tools"): docker compose run --rm seed, then ... run --rm demo.
-  seed:
-    image: python:3-alpine
-    profiles: ["tools"]
-    environment:
-      <<: &tools-environment
-        GATEWAY_URL: http://api-gateway:8080
-        EUREKA_URL: http://discovery-server:8761
-        EUREKA_USER: ${EUREKA_USER:-eureka}
-        EUREKA_PASSWORD: ${EUREKA_PASSWORD:-eureka}
-        # The password of the dev accounts (LIQUIBASE_CONTEXTS=dev, see the README).
-        DEV_ACCOUNT_PASSWORD: ${DEV_ACCOUNT_PASSWORD:-dummy-password-1}
-        PYTHONDONTWRITEBYTECODE: "1"
-      # The seed reads its bag's leg ids from the internal export: no public call returns them.
-      JOURNEY_SERVICE_URL: http://journey-service:1113
-      SEARCH_EXPORT_SERVICE_TOKEN: ${SEARCH_EXPORT_SERVICE_TOKEN:-aerotrace-local-export-token}
-    volumes:
-      - ./docker/tools:/tools:ro
-    command: ["python", "/tools/seed.py"]
-    networks:
-      - aerotrace
-
-  demo:
-    image: python:3-alpine
-    profiles: ["tools"]
-    environment: *tools-environment
-    volumes:
-      - ./docker/tools:/tools:ro
-    command: ["python", "/tools/demo.py"]
     networks:
       - aerotrace
 

@@ -383,15 +383,15 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - Multi-stage Dockerfiles per service (non-root, layered jars, healthchecks).
 - `docker-compose.yml`: PostgreSQL, Kafka, Redis, Elasticsearch, Eureka, (Config Server), Gateway, all services, plus observability stack (see #19). Config Server stays in the default stack.
 - Images are built locally from the working tree by default (`build:` in Compose). Pulling published images through `REGISTRY`/`TAG` stays an alternative once #20 publishes them; document how it is selected.
-- Add the missing Compose healthchecks (`elasticsearch-exporter`, `tempo`, `loki`, `otel-collector`, `pushgateway`, `mailpit`). A container that cannot run a probe is a documented exception with an external readiness check.
-- Sample seed data (a journey and the capacity it needs, created through the APIs with the dev accounts) and a one-command startup script that works from PowerShell and Bash (or one Compose-based route that works in both).
+- Add the missing Compose healthchecks (`elasticsearch-exporter`, `tempo`, `loki`, `otel-collector`, `pushgateway`, `mailpit`), each on the container itself, with no companion probe containers (`loki -health` for Loki, also in `docker-compose-local.yml`). `otel-collector` is the documented exception: it runs the stock `otel/opentelemetry-collector-contrib:latest` image, which has no shell and no health command.
+- Sample seed data (a journey and the capacity it needs, created through the APIs with the dev accounts) by a Python script run on the host, not a Compose service, and a one-command startup script that works from PowerShell and Bash (or one Compose-based route that works in both).
 - Duplicate/late scan demo through the gateway. `kafka/replay/replay.ps1` writes straight to Kafka, which the journey-service does not consume: keep it for the downstream consumers and say so in `kafka/replay/README.md`.
 - If an example env file is shipped, un-ignore it (`.gitignore` ignores `.env.example`).
 - Out of scope: publishing images (#20), hardened defaults and image pinning (#27), dashboards, alerts and tracing (#19), Minikube (#18).
 
 **Acceptance criteria**
 - [x] On a clean clone with no `.env`, no registry login and no local AeroTrace images, one documented command builds the working tree and starts `docker-compose.yml`.
-- [x] Within 10 minutes after the build (provisional limit, not yet measured), every long-running container with a healthcheck is `healthy` and `kafka-init` exits 0. Each exception is documented with its reason and external readiness check, and runs without restarts. Otherwise the startup command exits non-zero and names what failed.
+- [x] Within 10 minutes after the build (provisional limit, not yet measured), every long-running container with a healthcheck is `healthy` and `kafka-init` exits 0. The only exception is `otel-collector` (stock image, nothing to run a check with), documented in the README; it runs without restarts. Otherwise the startup command exits non-zero and names what failed.
 - [x] Once the images are built or pulled, plain `docker compose up -d` gives the same healthy result.
 - [x] Every service image is multi-stage, non-root, health-checked and copies the Spring Boot layers separately; a source-only rebuild reuses the dependency layer.
 - [x] All expected services, listed in the docs, appear `UP` in Eureka (this also verifies the open Eureka criterion of #5).

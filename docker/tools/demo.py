@@ -1,6 +1,6 @@
 """Sends a duplicate and a late scan through the gateway and checks what the journey keeps.
 
-    docker compose run --rm demo
+    python docker/tools/demo.py
 
 Every run registers a new bag, and the scan times are relative to now, so it can be repeated.
 """
@@ -20,6 +20,7 @@ from aerotrace import (
     run,
     token,
     wait_for_eureka,
+    wait_for_gateway,
 )
 
 # Older than the journey-service's default JOURNEY_LATE_EVENT_GRACE of 10 minutes.
@@ -59,6 +60,7 @@ def main():
     wait_for_eureka()
 
     agent = token("dummy.agent")
+    wait_for_gateway(agent)
     bag_tag = new_bag(agent)
     run_id = secrets.token_hex(8)
     print(f"Bag {bag_tag}")

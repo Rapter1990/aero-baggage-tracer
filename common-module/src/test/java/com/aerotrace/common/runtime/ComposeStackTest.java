@@ -37,10 +37,10 @@ class ComposeStackTest {
           "api-gateway");
 
   /**
-   * Images with no shell and no health command: each is probed by the named companion container.
+   * Has no healthcheck: the stock image has no shell and no health command, so nothing in the
+   * container can ask whether it is ready. Compose only sees that it is running.
    */
-  private static final Map<String, String> PROBED_FROM_OUTSIDE =
-      Map.of("loki", "loki-ready", "otel-collector", "otel-collector-ready");
+  private static final String UNCHECKED = "otel-collector";
 
   /** Runs once and exits. */
   private static final String ONE_SHOT = "kafka-init";
@@ -54,10 +54,13 @@ class ComposeStackTest {
     throw new AssertionError("no line starts with " + prefix);
   }
 
-  @SuppressWarnings("unchecked")
   private static Map<String, Map<String, Object>> services() throws IOException {
-    try (Reader reader =
-        Files.newBufferedReader(ROOT.resolve("docker-compose.yml"), StandardCharsets.UTF_8)) {
+    return services("docker-compose.yml");
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String, Map<String, Object>> services(String file) throws IOException {
+    try (Reader reader = Files.newBufferedReader(ROOT.resolve(file), StandardCharsets.UTF_8)) {
       Map<String, Object> compose = new Yaml().load(reader);
       return (Map<String, Map<String, Object>>) compose.get("services");
     }
@@ -83,22 +86,33 @@ class ComposeStackTest {
   }
 
   @Test
-  @DisplayName("every long-running container has a readiness check or a documented outside probe")
+  @DisplayName("every long-running container but the collector has its own readiness check")
   void longRunningContainersAreProbed() throws IOException {
-    Map<String, Map<String, Object>> services = services();
+    services()
+        .forEach(
+            (name, service) -> {
+              if (!name.equals(ONE_SHOT) && !name.equals(UNCHECKED)) {
+                assertThat(service).as(name).containsKey("healthcheck");
+              }
+            });
+  }
 
-    services.forEach(
-        (name, service) -> {
-          if (name.equals(ONE_SHOT) || service.containsKey("profiles")) {
-            return;
-          }
-          String probe = PROBED_FROM_OUTSIDE.get(name);
-          if (probe != null) {
-            assertThat(services.get(probe)).as("probe of %s", name).containsKey("healthcheck");
-          } else {
-            assertThat(service).as(name).containsKey("healthcheck");
-          }
-        });
+  @Test
+  @DisplayName("both Compose files check Loki itself and run the stock collector image")
+  @SuppressWarnings("unchecked")
+  void lokiAndCollectorInBothFiles() throws IOException {
+    for (String file : List.of("docker-compose.yml", "docker-compose-local.yml")) {
+      Map<String, Map<String, Object>> services = services(file);
+
+      assertThat(services).as(file).doesNotContainKeys("loki-ready", "otel-collector-ready");
+      assertThat((Map<String, Object>) services.get("loki").get("healthcheck"))
+          .as("loki in %s", file)
+          .containsEntry("test", List.of("CMD", "/usr/bin/loki", "-health"));
+      assertThat(services.get(UNCHECKED))
+          .as("collector in %s", file)
+          .containsEntry("image", "otel/opentelemetry-collector-contrib:latest")
+          .doesNotContainKeys("build", "pull_policy", "healthcheck");
+    }
   }
 
   /** Starting together, some services needed over 100 s, so 40 s plus the retries was too short. */
@@ -125,13 +139,9 @@ class ComposeStackTest {
   }
 
   @Test
-  @DisplayName("the seed and demo tools only run when asked for")
-  void toolsAreNotPartOfTheStack() throws IOException {
-    Map<String, Map<String, Object>> services = services();
-
-    for (String name : List.of("seed", "demo")) {
-      assertThat(services.get(name)).as(name).isNotNull().containsKey("profiles");
-    }
+  @DisplayName("the seed and demo scripts are not Compose services")
+  void toolsAreNotComposeServices() throws IOException {
+    assertThat(services()).doesNotContainKeys("seed", "demo");
   }
 
   @Test

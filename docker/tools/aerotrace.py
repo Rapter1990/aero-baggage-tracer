@@ -2,6 +2,10 @@
 
 Everything goes through the gateway with the dev accounts, as a reviewer would, except the two
 things no public call offers: the leg ids (journey-service internal export) and the Eureka list.
+
+The scripts run on the host against the ports docker-compose.yml publishes. The defaults are its
+dev-only ones; if you override one (in .env or the shell), set the same variable for the script.
+The scripts do not read .env themselves.
 """
 
 import base64
@@ -15,7 +19,12 @@ from datetime import datetime, timedelta, timezone
 
 GATEWAY = os.environ.get("GATEWAY_URL", "http://localhost:8080").rstrip("/")
 JOURNEY = os.environ.get("JOURNEY_SERVICE_URL", "http://localhost:1113").rstrip("/")
-EUREKA = os.environ.get("EUREKA_URL", "http://localhost:8761").rstrip("/")
+# Not EUREKA_URL: that one is the services' address, with the password inside it.
+EUREKA = os.environ.get("EUREKA_SERVER_URL", "http://localhost:8761").rstrip("/")
+EUREKA_USER = os.environ.get("EUREKA_USER", "eureka")
+EUREKA_PASSWORD = os.environ.get("EUREKA_PASSWORD", "eureka")
+DEV_ACCOUNT_PASSWORD = os.environ.get("DEV_ACCOUNT_PASSWORD", "dummy-password-1")
+EXPORT_TOKEN = os.environ.get("SEARCH_EXPORT_SERVICE_TOKEN", "aerotrace-local-export-token")
 
 # A dummy passenger of the identity-service dev data, so dummy.passenger can read the bags.
 PASSENGER_REF = "P-00000000000000000001"
@@ -33,9 +42,10 @@ EXPECTED_IN_EUREKA = {
     "NOTIFICATION-SERVICE",
 }
 
-# Right after start-up the gateway answers 503 until it has fetched the registry.
 RETRY_STATUSES = {429, 502, 503, 504}
 RETRY_SECONDS = 90
+# How long the gateway may take to learn about a service that has just started.
+ROUTE_SECONDS = 150
 
 
 class Failure(Exception):
@@ -105,13 +115,44 @@ def check(condition, message):
     print(f"  ok: {message}")
 
 
+def until_routed(what, method, path, expected, body=None, headers=None):
+    """Repeats a request that changes nothing until the gateway routes it; returns its data.
+
+    Until the gateway's own copy of the registry has a service, it answers 500 for it: its
+    "503 Unable to find instance" is turned into a 500 by the shared error handler. This can last
+    half a minute after the service is healthy and listed in Eureka.
+    """
+    deadline = time.monotonic() + ROUTE_SECONDS
+    while True:
+        status, answer = call(method, GATEWAY + path, body, headers)
+        if status != 500 or time.monotonic() > deadline:
+            return expect(what, status, answer, expected)
+        time.sleep(3)
+
+
 def token(username):
-    status, body = call(
+    return until_routed(
+        f"login as {username}",
         "POST",
-        f"{GATEWAY}/api/v1/auth/login",
-        {"usernameOrEmail": username, "password": os.environ["DEV_ACCOUNT_PASSWORD"]},
+        "/api/v1/auth/login",
+        200,
+        {"usernameOrEmail": username, "password": DEV_ACCOUNT_PASSWORD},
+    )["accessToken"]
+
+
+def wait_for_gateway(staff_token):
+    """Waits until the gateway routes to the journey- and the capacity-service, with two reads."""
+    print("Waiting until the gateway routes to the services ...")
+    headers = bearer(staff_token)
+    # No bag has this tag: 404 is the journey-service's own answer.
+    until_routed(
+        "reach the journey-service", "GET", "/api/v1/bags/0000000000/journey", 404,
+        headers=headers,
     )
-    return expect(f"login as {username}", status, body, 200)["accessToken"]
+    until_routed(
+        "reach the capacity-service", "GET", "/api/v1/capacity/resources", 200, headers=headers
+    )
+    print("  ok: the gateway routes to the journey- and capacity-service")
 
 
 def bearer(access_token, **extra):
@@ -170,7 +211,7 @@ def journey(access_token, bag_tag):
 
 def wait_for_eureka(seconds=120):
     """Waits until every expected application has an UP instance in the registry."""
-    credentials = f"{os.environ['EUREKA_USER']}:{os.environ['EUREKA_PASSWORD']}"
+    credentials = f"{EUREKA_USER}:{EUREKA_PASSWORD}"
     headers = {"Authorization": "Basic " + base64.b64encode(credentials.encode()).decode()}
     deadline = time.monotonic() + seconds
     while True:

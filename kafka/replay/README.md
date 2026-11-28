@@ -21,7 +21,7 @@ The script writes straight to `baggage.scan.received.v1`, so it bypasses the jou
 does not consume that topic. Only the consumers of the topic (risk-streams-service, search-service)
 see these records: no journey state changes and no `scan_audit` row is written. The "kept for audit"
 and AT-03/04/05 notes above describe the events as input data. To see the journey-service handle a
-duplicate and a late scan, use `docker compose run --rm demo` (README, "Seed data and the
+duplicate and a late scan, use `python docker/tools/demo.py` (README, "Seed data and the
 duplicate/late scan demo").
 
 ## Replay it
