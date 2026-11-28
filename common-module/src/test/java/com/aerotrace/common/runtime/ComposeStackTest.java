@@ -15,9 +15,10 @@ import org.yaml.snakeyaml.Yaml;
 
 /**
  * The Docker runtime of issue #17 keeps its shape: {@code docker-compose.yml} builds every
- * AeroTrace image from the working tree, every long-running container has a readiness check, and
- * every service Dockerfile is multi-stage, non-root, health-checked and copies the Spring Boot
- * layers separately. It reads the files only; that the stack really starts is shown by running it.
+ * AeroTrace image from the working tree, every long-running container but the OpenTelemetry
+ * Collector has a readiness check, and every service Dockerfile is multi-stage, non-root,
+ * health-checked and copies the Spring Boot layers separately. It reads the files only; that the
+ * stack really starts is shown by running it.
  */
 class ComposeStackTest {
 

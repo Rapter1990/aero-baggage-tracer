@@ -209,7 +209,7 @@ def journey(access_token, bag_tag):
     return expect(f"read journey {bag_tag}", status, body, 200)
 
 
-def wait_for_eureka(seconds=120):
+def wait_for_eureka(seconds=300):
     """Waits until every expected application has an UP instance in the registry."""
     credentials = f"{EUREKA_USER}:{EUREKA_PASSWORD}"
     headers = {"Authorization": "Basic " + base64.b64encode(credentials.encode()).decode()}

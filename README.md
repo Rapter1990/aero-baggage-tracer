@@ -170,17 +170,25 @@ The stack uses fixed container names, so stop the infrastructure of `docker-comp
 ### Start
 
 ```bash
-docker compose up -d --build --wait --wait-timeout 600
+docker compose up -d
 ```
 
-The command builds the images from your working tree, starts everything and returns when every container is healthy and `kafka-init` has finished. Otherwise it exits non-zero and names the container: read its log with `docker compose logs <name>`. The 600 seconds start after the build. Later, plain `docker compose up -d` is enough: it builds first, reusing the cache. After a change in the sources the images are built again; the base and dependency layers are reused.
+The command builds the images from your working tree and starts everything. Docker reuses its cache, so after a change in the sources the images are built again and the base and dependency layers are reused.
+
+It can return before every service is ready. Check the state and repeat until nothing says `starting`:
+
+```bash
+docker compose ps -a
+```
+
+Ready means that every container is `healthy`, except `otel-collector` (`running`, see below) and `kafka-init` (exited with code 0). After the build this can take a few minutes. For a container that is `unhealthy` or keeps restarting, read `docker compose logs <name>`.
 
 | Topic | What to know |
 |---|---|
-| Readiness | Every long-running container has a healthcheck except `otel-collector`: its stock image has no shell and no health command, so `--wait` only sees that it is running. If traces, metrics or logs are missing, read `docker compose logs otel-collector`. Loki is checked with `loki -health`. Both Compose files do this |
+| Readiness | Every long-running container has a healthcheck except `otel-collector`: its stock image has no shell and no health command, so Docker only reports that it is running. If traces, metrics or logs are missing, read `docker compose logs otel-collector`. Loki is checked with `loki -health`. Both Compose files do this |
 | First minute | Right after start-up, and after a service restarts, the gateway can answer `500` for that service for about half a minute, until its copy of the registry has it. The seed and demo scripts wait for this |
 | Eureka | `http://localhost:8761` (user and password `eureka`) lists, as `UP`: `API-GATEWAY`, `CONFIG-SERVER`, `IDENTITY-SERVICE`, `JOURNEY-SERVICE`, `RISK-STREAMS-SERVICE`, `RECOVERY-SERVICE`, `CAPACITY-SERVICE`, `SEARCH-SERVICE`, `NOTIFICATION-SERVICE`. This can take a minute after the containers are healthy |
-| Published images | Once CI publishes them (issue #20): put `AEROTRACE_PULL_POLICY=always`, `REGISTRY` and `TAG` in `.env`, then `docker compose up -d --no-build --wait`. Keep them there: without them, a later `docker compose up` builds your working tree again |
+| Published images | Once CI publishes them (issue #20): put `AEROTRACE_PULL_POLICY=always`, `REGISTRY` and `TAG` in `.env`, then `docker compose up -d --no-build`. Keep them there: without them, a later `docker compose up` builds your working tree again |
 
 ### Seed data and the duplicate/late scan demo
 

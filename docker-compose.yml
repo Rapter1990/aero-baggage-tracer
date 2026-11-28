@@ -1,10 +1,10 @@
 # Standard stack: every AeroTrace service, the shared infrastructure and observability.
-#   docker compose up -d --build --wait --wait-timeout 600
-# builds the images from the working tree and returns when every container is healthy; it exits
-# non-zero and names the container otherwise. The AeroTrace images are built locally by default
+#   docker compose up -d
+# builds the images from the working tree and starts everything. It can return before every service
+# is ready: check with `docker compose ps -a`. The AeroTrace images are built locally by default
 # (pull_policy: build). Once CI publishes them (#20), pull instead: put AEROTRACE_PULL_POLICY=always,
 # REGISTRY and TAG in .env (every later command needs them, or it builds over the pulled tag), then
-#   docker compose up -d --no-build --wait
+#   docker compose up -d --no-build
 # Sample data and the duplicate/late scan demo run on the host (Python 3, no packages):
 #   python docker/tools/seed.py
 #   python docker/tools/demo.py
