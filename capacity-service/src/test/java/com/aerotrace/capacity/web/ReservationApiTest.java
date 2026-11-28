@@ -412,6 +412,17 @@ class ReservationApiTest extends AbstractCapacityTest {
   }
 
   @Test
+  @DisplayName("a journey leg id (a 36 character UUID) works as resource id and legId")
+  void uuidLegIdCanBeProvisionedAndHeld() throws Exception {
+    String leg = UUID.randomUUID().toString();
+    createResource(leg, 2);
+
+    reserve(UUID.randomUUID(), leg, 1).andExpect(status().isCreated());
+
+    assertThat(remaining(leg)).isEqualTo(1);
+  }
+
+  @Test
   @DisplayName("an invalid request answers 400 and takes nothing")
   void invalidRequest() throws Exception {
     String leg = newLeg();

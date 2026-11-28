@@ -21,7 +21,7 @@ import lombok.NoArgsConstructor;
 public class CapacityResourceEntity {
 
   @Id
-  @Column(length = 32)
+  @Column(length = 64)
   private String id;
 
   @Column(name = "total_slots", nullable = false, insertable = false, updatable = false)
