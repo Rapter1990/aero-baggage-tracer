@@ -72,6 +72,20 @@ Then fix what the reviews and the run found, repeat steps 3 and 4, tick the issu
 
 Passwords and some endpoints come from environment variables. The code has no default password. For local work, create a `.env` file in the repository root, one `KEY=value` per line.
 
+Start from [.env.example](.env.example), which has every value needed to run the services from the IDE, with local development defaults, and the optional settings commented out. Copy it in the repository root (the same command in PowerShell and Bash):
+
+```bash
+cp .env.example .env
+```
+
+| Topic | What to know |
+|---|---|
+| An existing `.env` | The command overwrites it: copy only the lines you are missing instead |
+| Running from the IDE | Without these values some services do not start, for example notification-service (`IDENTITY_JWT_PUBLIC_KEY_LOCATION`) and search-service (also `ELASTICSEARCH_USERNAME`, `ELASTIC_PASSWORD`, `SEARCH_CURSOR_SECRET`) |
+| Docker Compose only | No `.env` is needed: the Compose files have dev defaults |
+| Safety | The values are public. Never reuse them outside local development, and never commit `.env` |
+| `localhost` addresses | Read the last section of the file first: some also reach the containers and break them |
+
 | Where | How `.env` is used |
 |---|---|
 | The file | Git-ignored, never copied into images |
