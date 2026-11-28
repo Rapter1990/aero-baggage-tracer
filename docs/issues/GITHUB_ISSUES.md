@@ -100,7 +100,7 @@ Service registration and discovery for the development profile.
 - Document how discovery works in Compose (Eureka) vs Minikube (Kubernetes Services/DNS) and when each is used.
 
 **Acceptance criteria**
-- [ ] Services register and appear in the Eureka dashboard in Compose.
+- [x] Services register and appear in the Eureka dashboard in Compose.
 - [x] Health check usable by Compose `healthcheck`.
 - [x] Registry reads and registrations are refused (401) without valid credentials; clients with credentials register (tested).
 - [ ] Short doc section comparing Compose vs Minikube discovery.
@@ -390,15 +390,15 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - Out of scope: publishing images (#20), hardened defaults and image pinning (#27), dashboards, alerts and tracing (#19), Minikube (#18).
 
 **Acceptance criteria**
-- [ ] On a clean clone with no `.env`, no registry login and no local AeroTrace images, one documented command builds the working tree and starts `docker-compose.yml`.
-- [ ] Within 10 minutes after the build (provisional limit, not yet measured), every long-running container with a healthcheck is `healthy` and `kafka-init` exits 0. Each exception is documented with its reason and external readiness check, and runs without restarts. Otherwise the startup command exits non-zero and names what failed.
-- [ ] Once the images are built or pulled, plain `docker compose up -d` gives the same healthy result.
-- [ ] Every service image is multi-stage, non-root, health-checked and copies the Spring Boot layers separately; a source-only rebuild reuses the dependency layer.
-- [ ] All expected services, listed in the docs, appear `UP` in Eureka (this also verifies the open Eureka criterion of #5).
-- [ ] A documented seed command creates a journey and the required capacity through the APIs; a second run succeeds without conflicting or duplicate seed data.
-- [ ] A demo command sends scans through `POST /api/v1/scans` on the gateway, with times relative to now, and asserts that resending a scan with the same `Idempotency-Key` returns `202` with `duplicate: true`, with one effective change and one audit row.
-- [ ] The same demo asserts that a scan older than the grace is kept in the audit, is flagged late (`lateEvent: true`, how the API shows the `LATE_EVENT` flag of BR-06) and leaves the journey state unchanged.
-- [ ] The README covers prerequisites (including memory and disk), start, seed, demo, stop and data reset.
+- [x] On a clean clone with no `.env`, no registry login and no local AeroTrace images, one documented command builds the working tree and starts `docker-compose.yml`.
+- [x] Within 10 minutes after the build (provisional limit, not yet measured), every long-running container with a healthcheck is `healthy` and `kafka-init` exits 0. Each exception is documented with its reason and external readiness check, and runs without restarts. Otherwise the startup command exits non-zero and names what failed.
+- [x] Once the images are built or pulled, plain `docker compose up -d` gives the same healthy result.
+- [x] Every service image is multi-stage, non-root, health-checked and copies the Spring Boot layers separately; a source-only rebuild reuses the dependency layer.
+- [x] All expected services, listed in the docs, appear `UP` in Eureka (this also verifies the open Eureka criterion of #5).
+- [x] A documented seed command creates a journey and the required capacity through the APIs; a second run succeeds without conflicting or duplicate seed data.
+- [x] A demo command sends scans through `POST /api/v1/scans` on the gateway, with times relative to now, and asserts that resending a scan with the same `Idempotency-Key` returns `202` with `duplicate: true`, with one effective change and one audit row.
+- [x] The same demo asserts that a scan older than the grace is kept in the audit, is flagged late (`lateEvent: true`, how the API shows the `LATE_EVENT` flag of BR-06) and leaves the journey state unchanged.
+- [x] The README covers prerequisites (including memory and disk), start, seed, demo, stop and data reset.
 
 ---
 
