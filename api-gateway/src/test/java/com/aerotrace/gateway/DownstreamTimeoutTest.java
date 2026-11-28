@@ -35,7 +35,8 @@ class DownstreamTimeoutTest extends GatewayTestBase {
     Duration took = Duration.ofNanos(System.nanoTime() - start);
 
     // The stub answers after 3 seconds with 200; a working 1 second timeout gives up first.
-    assertThat(response.statusCode()).isGreaterThanOrEqualTo(500);
+    assertThat(response.statusCode()).isEqualTo(504);
+    assertThat(json(response).get("code").asString()).isEqualTo("GATEWAY_TIMEOUT");
     assertThat(took).isLessThan(Duration.ofMillis(2500));
   }
 }

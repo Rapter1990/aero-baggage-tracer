@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.aerotrace.common.api.ApiError;
 import java.lang.reflect.Method;
+import java.net.SocketTimeoutException;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
@@ -15,7 +16,10 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.context.request.ServletWebRequest;
+import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
 
 class ErrorContractTest {
 
@@ -102,6 +106,48 @@ class ErrorContractTest {
     assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
     assertThat(response.getBody().message()).doesNotContain("hunter2");
     assertThat(response.getBody().code()).isEqualTo("INTERNAL_ERROR");
+  }
+
+  /**
+   * In a service, this exception means one of its own outgoing calls failed. The other service's
+   * status is not repeated as this service's own; only the gateway answers it as 503.
+   */
+  @Test
+  void aServerErrorFromAServicesOwnOutgoingCallStaysAnInternalError() {
+    var ex =
+        new HttpServerErrorException(HttpStatus.SERVICE_UNAVAILABLE, "capacity-db-host is down");
+
+    var chosen = new ExceptionHandlerMethodResolver(BaseExceptionHandler.class).resolveMethod(ex);
+    ResponseEntity<ApiError> response = handler.handleUnexpected(ex, request);
+
+    assertThat(chosen).isNotNull();
+    assertThat(chosen.getName()).isEqualTo("handleUnexpected");
+    assertThat(response.getStatusCode()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR);
+    assertThat(response.getBody().code()).isEqualTo("INTERNAL_ERROR");
+    assertThat(response.getBody().message()).doesNotContain("capacity-db-host");
+  }
+
+  /** Likewise for a failed connection or a timeout: only the gateway answers 502, 503 or 504. */
+  @Test
+  void anIoFailureOfAServicesOwnOutgoingCallStaysAnInternalError() {
+    var ex =
+        new ResourceAccessException("capacity-db-host timed out", new SocketTimeoutException());
+
+    var chosen = new ExceptionHandlerMethodResolver(BaseExceptionHandler.class).resolveMethod(ex);
+
+    assertThat(chosen).isNotNull();
+    assertThat(chosen.getName()).isEqualTo("handleUnexpected");
+  }
+
+  @Test
+  void gatewayCodesHaveTheirStatusesAndAreNeverInferredFromOne() {
+    assertThat(ErrorCode.SERVICE_UNAVAILABLE.httpStatus())
+        .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+    assertThat(ErrorCode.BAD_GATEWAY.httpStatus()).isEqualTo(HttpStatus.BAD_GATEWAY);
+    assertThat(ErrorCode.GATEWAY_TIMEOUT.httpStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT);
+    for (int status : new int[] {502, 503, 504}) {
+      assertThat(ErrorCode.fromStatus(status)).isEqualTo(ErrorCode.INTERNAL_ERROR);
+    }
   }
 
   @Test

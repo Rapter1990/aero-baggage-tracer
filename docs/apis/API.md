@@ -27,6 +27,16 @@ What the platform offers, how requests flow, how to try them in Postman.
 
 Success answers look like `{"success":true,"data":...,"timestamp":...}`. Errors use the shared shape, see [response format](../../README.md#api-response-format).
 
+On any gateway path, the gateway answers these itself when it gets no answer from the target service:
+
+| Answer | When | Retry |
+|---|---|---|
+| `503 SERVICE_UNAVAILABLE` | No instance of the service (e.g. just after it started, before the gateway's copy of the Eureka registry lists it), or no connection to it (refused or not opened in time, e.g. a stale registry entry while it restarts) | Safe shortly: the request was not delivered |
+| `502 BAD_GATEWAY` | No valid answer, e.g. the connection was closed or reset | Not known to be safe: the request may have been processed |
+| `504 GATEWAY_TIMEOUT` | Connected, but no answer within the read timeout (30s) | Not known to be safe: the request may have been processed |
+
+After a `502` or `504`, check what happened before repeating a call that changes data, or repeat it only where that call's document says it is safe (for example with the same `Idempotency-Key`). Other error statuses a service answers with are passed through unchanged.
+
 ```mermaid
 flowchart LR
     C[Client] --> GW[api-gateway :8080]

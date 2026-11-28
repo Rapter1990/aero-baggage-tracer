@@ -311,6 +311,14 @@ Compose publishes the direct ports. Each service has `/actuator/health` and `/v3
 | `validationErrors` | Field and broken rule, never the value |
 | Standard formats | Not wrapped |
 
+| Gateway answer | When |
+|---|---|
+| `503` `SERVICE_UNAVAILABLE` | The request was not delivered. The gateway has no instance of the target service (e.g. until its copy of the Eureka registry lists a service that just started), or cannot connect to it (e.g. the registry still lists an instance that stopped). Retry shortly |
+| `502` `BAD_GATEWAY` | No valid answer, e.g. the connection was closed or reset. The request may have been processed |
+| `504` `GATEWAY_TIMEOUT` | Connected, but no answer within the read timeout (30s). The request may have been processed |
+
+After a `502` or `504`, do not blindly repeat a call that changes data: check what happened first, or repeat it only where the API makes that safe, e.g. with the same `Idempotency-Key`.
+
 ## Rate limits and lockout of the authentication endpoints
 
 Two places slow down guessing, flooding and costly password hashes.
