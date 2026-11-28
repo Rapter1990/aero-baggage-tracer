@@ -27,6 +27,8 @@ What the platform offers, how requests flow, how to try them in Postman.
 
 Success answers look like `{"success":true,"data":...,"timestamp":...}`. Errors use the shared shape, see [response format](../../README.md#api-response-format).
 
+On any gateway path, `503 SERVICE_UNAVAILABLE` means the gateway has no instance of the target service (for example just after it started, before the gateway's copy of the Eureka registry lists it). The request was not forwarded, so it is safe to retry shortly.
+
 ```mermaid
 flowchart LR
     C[Client] --> GW[api-gateway :8080]

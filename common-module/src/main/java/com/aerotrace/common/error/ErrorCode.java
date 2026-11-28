@@ -30,6 +30,8 @@ public enum ErrorCode {
   /** A report would scan more documents than its limit allows; narrow the range. */
   REPORT_TOO_LARGE(HttpStatus.UNPROCESSABLE_ENTITY),
   RATE_LIMITED(HttpStatus.TOO_MANY_REQUESTS),
+  /** The gateway has no instance of the service a request is routed to; retry later. */
+  SERVICE_UNAVAILABLE(HttpStatus.SERVICE_UNAVAILABLE),
   INTERNAL_ERROR(HttpStatus.INTERNAL_SERVER_ERROR);
 
   private final HttpStatus httpStatus;

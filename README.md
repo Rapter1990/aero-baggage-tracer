@@ -249,6 +249,10 @@ Compose publishes the direct ports. Each service has `/actuator/health` and `/v3
 | `validationErrors` | Field and broken rule, never the value |
 | Standard formats | Not wrapped |
 
+| Gateway answer | When |
+|---|---|
+| `503` `SERVICE_UNAVAILABLE` | The gateway has no instance of the target service, e.g. until its copy of the Eureka registry lists a service that just started. Retry shortly |
+
 ## Rate limits and lockout of the authentication endpoints
 
 Two places slow down guessing, flooding and costly password hashes.
