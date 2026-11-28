@@ -121,15 +121,21 @@ def check(condition, message):
 def until_routed(what, method, path, expected, body=None, headers=None):
     """Repeats a request that changes nothing until the gateway routes it; returns its data.
 
-    Until the gateway's own copy of the registry has a service, it answers 500 for it: its
-    "503 Unable to find instance" is turned into a 500 by the shared error handler. This can last
-    half a minute after the service is healthy and listed in Eureka.
+    Until the gateway's own copy of the registry has a service, it answers 503 for it, and it can
+    answer 502, 503 or 504 while a listed instance is starting or stopping. This can last half a
+    minute after the service is healthy and listed in Eureka. Any other answer is final.
     """
     deadline = time.monotonic() + ROUTE_SECONDS
     while True:
-        status, answer = call(method, GATEWAY + path, body, headers)
-        if status != 500 or time.monotonic() > deadline:
-            return expect(what, status, answer, expected)
+        try:
+            # One attempt per round, so that this deadline applies and not the one of call().
+            status, answer = call(method, GATEWAY + path, body, headers, retry_unsure=False)
+        except Failure:
+            if time.monotonic() > deadline:
+                raise
+        else:
+            if status not in RETRY_STATUSES or time.monotonic() > deadline:
+                return expect(what, status, answer, expected)
         time.sleep(3)
 
 

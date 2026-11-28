@@ -186,7 +186,7 @@ Ready means that every container is `healthy`, except `otel-collector` (`running
 | Topic | What to know |
 |---|---|
 | Readiness | Every long-running container has a healthcheck except `otel-collector`: its stock image has no shell and no health command, so Docker only reports that it is running. If traces, metrics or logs are missing, read `docker compose logs otel-collector`. Loki is checked with `loki -health`. Both Compose files do this |
-| First minute | Right after start-up, and after a service restarts, the gateway can answer `500` for that service for about half a minute, until its copy of the registry has it. The seed and demo scripts wait for this |
+| First minute | Right after start-up, and after a service restarts, the gateway can answer `503 SERVICE_UNAVAILABLE` for that service for about half a minute, until its copy of the registry has it. Retry shortly. The seed and demo scripts wait for this (see also the gateway answers under [API response format](#api-response-format)) |
 | Eureka | `http://localhost:8761` (user and password `eureka`) lists, as `UP`: `API-GATEWAY`, `CONFIG-SERVER`, `IDENTITY-SERVICE`, `JOURNEY-SERVICE`, `RISK-STREAMS-SERVICE`, `RECOVERY-SERVICE`, `CAPACITY-SERVICE`, `SEARCH-SERVICE`, `NOTIFICATION-SERVICE`. This can take a minute after the containers are healthy |
 | Published images | Once CI publishes them (issue #20): put `AEROTRACE_PULL_POLICY=always`, `REGISTRY` and `TAG` in `.env`, then `docker compose up -d --no-build`. Keep them there: without them, a later `docker compose up` builds your working tree again |
 
