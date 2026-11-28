@@ -5,3 +5,10 @@
 docs
 *.pdf
 .env
+# Not used by the image builds: a change here must not make Compose rebuild the images.
+*.md
+docker
+docker-compose*.yml
+kafka/dlq
+observability
+postman

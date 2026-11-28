@@ -10,8 +10,10 @@ WORKDIR /src
 COPY . .
 
 # Step #4: Package the gateway and common-module, caching ~/.m2 between builds.
-RUN --mount=type=cache,target=/root/.m2 \
-    mvn -q -pl api-gateway -am -DskipTests -Dspotless.check.skip=true package
+RUN --mount=type=cache,target=/root/.m2,sharing=locked \
+    mvn -q -pl api-gateway -am -DskipTests -Dspotless.check.skip=true package \
+    && cp /src/api-gateway/target/api-gateway-*-exec.jar /tmp/app.jar \
+    && java -Djarmode=tools -jar /tmp/app.jar extract --layers --destination /layers
 
 # Step #5: Start the runtime stage from a slim JRE-only image.
 FROM eclipse-temurin:25-jre
@@ -28,8 +30,12 @@ USER gateway
 # Step #8: Set the working directory for the running app.
 WORKDIR /app
 
-# Step #9: Copy the packaged jar from the build stage.
-COPY --from=build /src/api-gateway/target/api-gateway-*-exec.jar app.jar
+# Step #9: Copy the Spring Boot layers, the least often changed first, so a change
+# in the sources only replaces the last layers and the dependency layer is reused.
+COPY --from=build /layers/dependencies/ ./
+COPY --from=build /layers/spring-boot-loader/ ./
+COPY --from=build /layers/snapshot-dependencies/ ./
+COPY --from=build /layers/application/ ./
 
 # Step #10: Document the gateway port.
 EXPOSE 8080

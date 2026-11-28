@@ -1,5 +1,13 @@
-# Standard stack: runs prebuilt images (published by CI later) plus the shared infrastructure.
-#   docker compose up -d
+# Standard stack: every AeroTrace service, the shared infrastructure and observability.
+#   docker compose up -d --build --wait --wait-timeout 600
+# builds the images from the working tree and returns when every container is healthy; it exits
+# non-zero and names the container otherwise. The AeroTrace images are built locally by default
+# (pull_policy: build). Once CI publishes them (#20), pull instead: put AEROTRACE_PULL_POLICY=always,
+# REGISTRY and TAG in .env (every later command needs them, or it builds over the pulled tag), then
+#   docker compose up -d --no-build --wait
+# Sample data and the duplicate/late scan demo (docker/tools):
+#   docker compose run --rm seed
+#   docker compose run --rm demo
 # Inside the network services use the `compose` profile endpoints (kafka:9092, redis:6379,
 # postgres:5432). Redis and Postgres are internal only; Kafka is reachable from the host on
 # localhost:29092.
@@ -8,6 +16,8 @@
 # One project name for both compose files and every checkout or worktree (it is the name the main
 # checkout already uses, so existing volumes keep working): the containers have fixed names and the
 # network is shared, so a second project name would collide with the first.
+# The AeroTrace services have a 180 s start_period: started all at once they have needed over 100 s.
+# A failing check does not count during that time, and the first passing one makes them healthy.
 name: aero-baggage-tracer
 services:
   kafka:
@@ -103,6 +113,12 @@ services:
   elasticsearch-exporter:
     image: prometheuscommunity/elasticsearch-exporter:latest
     container_name: elasticsearch-exporter
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9114/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     restart: unless-stopped
     command:
       - --es.uri=http://elasticsearch:9200
@@ -181,6 +197,10 @@ services:
 
   discovery-server:
     image: ${REGISTRY:-ghcr.io/rapter1990}/aerotrace-discovery-server:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: discovery-server/Dockerfile
+    pull_policy: ${AEROTRACE_PULL_POLICY:-build}
     container_name: discovery-server
     env_file:
       - path: .env
@@ -201,12 +221,16 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: 30s
+      start_period: 180s
     networks:
       - aerotrace
 
   config-server:
     image: ${REGISTRY:-ghcr.io/rapter1990}/aerotrace-config-server:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: config-server/Dockerfile
+    pull_policy: ${AEROTRACE_PULL_POLICY:-build}
     container_name: config-server
     env_file:
       - path: .env
@@ -229,12 +253,16 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: 30s
+      start_period: 180s
     networks:
       - aerotrace
 
   identity-service:
     image: ${REGISTRY:-ghcr.io/rapter1990}/aerotrace-identity-service:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: identity-service/Dockerfile
+    pull_policy: ${AEROTRACE_PULL_POLICY:-build}
     container_name: identity-service
     env_file:
       - path: .env
@@ -274,12 +302,16 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: 40s
+      start_period: 180s
     networks:
       - aerotrace
 
   journey-service:
     image: ${REGISTRY:-ghcr.io/rapter1990}/aerotrace-journey-service:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: journey-service/Dockerfile
+    pull_policy: ${AEROTRACE_PULL_POLICY:-build}
     container_name: journey-service
     env_file:
       - path: .env
@@ -324,7 +356,7 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: 40s
+      start_period: 180s
     networks:
       - aerotrace
 
@@ -332,6 +364,10 @@ services:
   # capacity events. Redis only caches the policy: the service runs (slower on one read) without it.
   recovery-service:
     image: ${REGISTRY:-ghcr.io/rapter1990}/aerotrace-recovery-service:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: recovery-service/Dockerfile
+    pull_policy: ${AEROTRACE_PULL_POLICY:-build}
     container_name: recovery-service
     env_file:
       - path: .env
@@ -381,7 +417,7 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: 40s
+      start_period: 180s
     networks:
       - aerotrace
 
@@ -389,6 +425,10 @@ services:
   # Publishes recovery.capacity.changed.v1 through its outbox.
   capacity-service:
     image: ${REGISTRY:-ghcr.io/rapter1990}/aerotrace-capacity-service:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: capacity-service/Dockerfile
+    pull_policy: ${AEROTRACE_PULL_POLICY:-build}
     container_name: capacity-service
     env_file:
       - path: .env
@@ -427,7 +467,7 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: 40s
+      start_period: 180s
     networks:
       - aerotrace
 
@@ -436,6 +476,10 @@ services:
   # reindex), never written to them.
   search-service:
     image: ${REGISTRY:-ghcr.io/rapter1990}/aerotrace-search-service:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: search-service/Dockerfile
+    pull_policy: ${AEROTRACE_PULL_POLICY:-build}
     container_name: search-service
     env_file:
       - path: .env
@@ -485,7 +529,7 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: 40s
+      start_period: 180s
     networks:
       - aerotrace
 
@@ -494,6 +538,10 @@ services:
   # No Redis and no calls to other services.
   notification-service:
     image: ${REGISTRY:-ghcr.io/rapter1990}/aerotrace-notification-service:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: notification-service/Dockerfile
+    pull_policy: ${AEROTRACE_PULL_POLICY:-build}
     container_name: notification-service
     env_file:
       - path: .env
@@ -533,7 +581,7 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: 40s
+      start_period: 180s
     networks:
       - aerotrace
 
@@ -541,6 +589,10 @@ services:
   # is not routed by the gateway; 1114 is its own port (actuator).
   risk-streams-service:
     image: ${REGISTRY:-ghcr.io/rapter1990}/aerotrace-risk-streams-service:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: risk-streams-service/Dockerfile
+    pull_policy: ${AEROTRACE_PULL_POLICY:-build}
     container_name: risk-streams-service
     env_file:
       - path: .env
@@ -576,12 +628,16 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: 40s
+      start_period: 180s
     networks:
       - aerotrace
 
   api-gateway:
     image: ${REGISTRY:-ghcr.io/rapter1990}/aerotrace-api-gateway:${TAG:-latest}
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    pull_policy: ${AEROTRACE_PULL_POLICY:-build}
     container_name: api-gateway
     env_file:
       - path: .env
@@ -616,13 +672,19 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: 40s
+      start_period: 180s
     networks:
       - aerotrace
 
   tempo:
     image: grafana/tempo:latest
     container_name: tempo
+    healthcheck:
+      test: ["CMD", "/tempo", "-health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
     restart: unless-stopped
     command: ["-config.file=/etc/tempo/tempo.yaml"]
     volumes:
@@ -655,9 +717,51 @@ services:
     networks:
       - aerotrace
 
+  # Readiness of Loki, whose image has no shell and no health command: healthy when /ready answers.
+  loki-ready:
+    image: busybox:latest
+    container_name: loki-ready
+    restart: unless-stopped
+    init: true
+    command: ["tail", "-f", "/dev/null"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://loki:3100/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    depends_on:
+      - loki
+    networks:
+      - aerotrace
+
+  # Readiness of the collector (same reason), through its health_check extension.
+  otel-collector-ready:
+    image: busybox:latest
+    container_name: otel-collector-ready
+    restart: unless-stopped
+    init: true
+    command: ["tail", "-f", "/dev/null"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://otel-collector:13133/"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
+    depends_on:
+      - otel-collector
+    networks:
+      - aerotrace
+
   pushgateway:
     image: prom/pushgateway:latest
     container_name: pushgateway
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9091/-/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     restart: unless-stopped
     # Anyone who can reach it could push fake numbers: keep it on a trusted network (the script runs on the host).
     ports:
@@ -670,6 +774,12 @@ services:
   mailpit:
     image: axllent/mailpit:latest
     container_name: mailpit
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
     restart: unless-stopped
     ports:
       - "8025:8025"
@@ -737,10 +847,43 @@ services:
       interval: 10s
       timeout: 3s
       retries: 5
-      start_period: 20s
+      start_period: 180s
     depends_on:
       prometheus:
         condition: service_healthy
+    networks:
+      - aerotrace
+
+  # Sample data and the duplicate/late scan demo, through the APIs with the dev accounts. They are
+  # not part of the stack (profile "tools"): docker compose run --rm seed, then ... run --rm demo.
+  seed:
+    image: python:3-alpine
+    profiles: ["tools"]
+    environment:
+      <<: &tools-environment
+        GATEWAY_URL: http://api-gateway:8080
+        EUREKA_URL: http://discovery-server:8761
+        EUREKA_USER: ${EUREKA_USER:-eureka}
+        EUREKA_PASSWORD: ${EUREKA_PASSWORD:-eureka}
+        # The password of the dev accounts (LIQUIBASE_CONTEXTS=dev, see the README).
+        DEV_ACCOUNT_PASSWORD: ${DEV_ACCOUNT_PASSWORD:-dummy-password-1}
+        PYTHONDONTWRITEBYTECODE: "1"
+      # The seed reads its bag's leg ids from the internal export: no public call returns them.
+      JOURNEY_SERVICE_URL: http://journey-service:1113
+      SEARCH_EXPORT_SERVICE_TOKEN: ${SEARCH_EXPORT_SERVICE_TOKEN:-aerotrace-local-export-token}
+    volumes:
+      - ./docker/tools:/tools:ro
+    command: ["python", "/tools/seed.py"]
+    networks:
+      - aerotrace
+
+  demo:
+    image: python:3-alpine
+    profiles: ["tools"]
+    environment: *tools-environment
+    volumes:
+      - ./docker/tools:/tools:ro
+    command: ["python", "/tools/demo.py"]
     networks:
       - aerotrace
 

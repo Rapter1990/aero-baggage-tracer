@@ -152,9 +152,59 @@ Notes on keys:
 
 ## Running the stack with Docker Compose
 
+`docker-compose.yml` runs every service with its infrastructure and observability. The commands below are the same in PowerShell and Bash. Run them from the repository root.
+
+### Prerequisites
+
+| Need | Value |
+|---|---|
+| Docker | Docker Desktop or Engine with BuildKit and Compose v2 (tested with 2.33.1). No local Java or Maven |
+| Memory for Docker | 8 GB (tested; the running containers used about 5.5 GB) |
+| Free disk | Plan for about 20 GB of images, build cache and volumes (an estimate, not measured) |
+| Network | The first build downloads base images and Maven dependencies. No registry login |
+| Ports | 1111-1118, 3000, 8025, 8080, 8090, 8761, 9090, 9091, 9093, 9200, 29092 |
+
+The stack uses fixed container names, so stop the infrastructure of `docker-compose-local.yml` (or any other copy of the stack) first: `docker compose -f docker-compose-local.yml down`.
+
+### Start
+
 ```bash
-docker compose up -d
+docker compose up -d --build --wait --wait-timeout 600
 ```
+
+The command builds the images from your working tree, starts everything and returns when every container is healthy and `kafka-init` has finished. Otherwise it exits non-zero and names the container: read its log with `docker compose logs <name>`. The 600 seconds start after the build. Later, plain `docker compose up -d` is enough: it builds first, reusing the cache. After a change in the sources the images are built again; the base and dependency layers are reused.
+
+| Topic | What to know |
+|---|---|
+| Readiness | Every long-running container has a healthcheck. Loki and the OpenTelemetry Collector have no shell or health command, so `loki-ready` and `otel-collector-ready` check them from outside; if one of these is unhealthy, look at `loki` or `otel-collector` |
+| Eureka | `http://localhost:8761` (user and password `eureka`) lists, as `UP`: `API-GATEWAY`, `CONFIG-SERVER`, `IDENTITY-SERVICE`, `JOURNEY-SERVICE`, `RISK-STREAMS-SERVICE`, `RECOVERY-SERVICE`, `CAPACITY-SERVICE`, `SEARCH-SERVICE`, `NOTIFICATION-SERVICE`. This can take a minute after the containers are healthy |
+| Published images | Once CI publishes them (issue #20): put `AEROTRACE_PULL_POLICY=always`, `REGISTRY` and `TAG` in `.env`, then `docker compose up -d --no-build --wait`. Keep them there: without them, a later `docker compose up` builds your working tree again |
+
+### Seed data and the duplicate/late scan demo
+
+```bash
+docker compose run --rm seed
+```
+
+```bash
+docker compose run --rm demo
+```
+
+| Command | What it does |
+|---|---|
+| `seed` | Waits for the services in Eureka. Registers bag `9900000001` (IST-FRA-LHR, passenger `dummy.passenger`) and gives each of its legs 5 recovery slots, through the APIs. A second run adds nothing |
+| `demo` | Registers a new bag, sends a scan twice with one `Idempotency-Key` (the second is `duplicate: true`, one change, one audit row), then a scan 30 minutes old (kept in the audit, flagged late, journey unchanged). Exits non-zero if any check fails. Repeatable |
+
+Both need the dev accounts below (`LIQUIBASE_CONTEXTS=dev`, the Compose default). The scripts are in [docker/tools](docker/tools). For late, duplicate and out-of-order input to the Kafka consumers only, see [kafka/replay](kafka/replay/README.md).
+
+### Stop and reset
+
+| Command | Effect |
+|---|---|
+| `docker compose down` | Stops and removes the containers. The named volumes (PostgreSQL, Elasticsearch, Tempo, Loki, Streams state) stay. Kafka topics and Prometheus data are lost |
+| `docker compose down -v` | Also deletes the volumes: **all stack data is gone** |
+
+### Settings
 
 | Topic | What to know |
 |---|---|

@@ -1,0 +1,191 @@
+"""Shared helpers of seed.py and demo.py (standard library only).
+
+Everything goes through the gateway with the dev accounts, as a reviewer would, except the two
+things no public call offers: the leg ids (journey-service internal export) and the Eureka list.
+"""
+
+import base64
+import json
+import os
+import sys
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+GATEWAY = os.environ.get("GATEWAY_URL", "http://localhost:8080").rstrip("/")
+JOURNEY = os.environ.get("JOURNEY_SERVICE_URL", "http://localhost:1113").rstrip("/")
+EUREKA = os.environ.get("EUREKA_URL", "http://localhost:8761").rstrip("/")
+
+# A dummy passenger of the identity-service dev data, so dummy.passenger can read the bags.
+PASSENGER_REF = "P-00000000000000000001"
+
+# What must be UP in Eureka (the discovery-server does not register with itself).
+EXPECTED_IN_EUREKA = {
+    "API-GATEWAY",
+    "CONFIG-SERVER",
+    "IDENTITY-SERVICE",
+    "JOURNEY-SERVICE",
+    "RISK-STREAMS-SERVICE",
+    "RECOVERY-SERVICE",
+    "CAPACITY-SERVICE",
+    "SEARCH-SERVICE",
+    "NOTIFICATION-SERVICE",
+}
+
+# Right after start-up the gateway answers 503 until it has fetched the registry.
+RETRY_STATUSES = {429, 502, 503, 504}
+RETRY_SECONDS = 90
+
+
+class Failure(Exception):
+    pass
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect would send the tokens and passwords in the headers on to another address."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def call(method, url, body=None, headers=None, retry_unsure=True):
+    """Returns (status, parsed JSON or None); retries while the stack is still warming up.
+
+    retry_unsure=False retries only a 429, which was certainly not processed: after any other
+    failure the call may have taken effect, so a caller that must know it sent once gets it back.
+    """
+    retry_statuses = RETRY_STATUSES if retry_unsure else {429}
+    data = None if body is None else json.dumps(body).encode()
+    deadline = time.monotonic() + RETRY_SECONDS
+    while True:
+        request = urllib.request.Request(url, data=data, method=method)
+        request.add_header("Accept", "application/json")
+        if data is not None:
+            request.add_header("Content-Type", "application/json")
+        for name, value in (headers or {}).items():
+            request.add_header(name, value)
+        try:
+            with _OPENER.open(request, timeout=35) as response:
+                return response.status, _json(response.read())
+        except urllib.error.HTTPError as error:
+            if error.code not in retry_statuses or time.monotonic() > deadline:
+                return error.code, _json(error.read())
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            if not retry_unsure or time.monotonic() > deadline:
+                raise Failure(f"{method} {url}: {error}") from error
+        time.sleep(3)
+
+
+def _json(raw):
+    try:
+        return json.loads(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def expect(what, status, body, *allowed):
+    if status not in allowed:
+        code = (body or {}).get("code", "")
+        raise Failure(f"{what}: HTTP {status} {code}, expected {' or '.join(map(str, allowed))}")
+    return (body or {}).get("data")
+
+
+def check(condition, message):
+    if not condition:
+        raise Failure(message)
+    print(f"  ok: {message}")
+
+
+def token(username):
+    status, body = call(
+        "POST",
+        f"{GATEWAY}/api/v1/auth/login",
+        {"usernameOrEmail": username, "password": os.environ["DEV_ACCOUNT_PASSWORD"]},
+    )
+    return expect(f"login as {username}", status, body, 200)["accessToken"]
+
+
+def bearer(access_token, **extra):
+    return {"Authorization": f"Bearer {access_token}", **extra}
+
+
+def iso(moment):
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def itinerary():
+    """IST -> FRA -> LHR, leaving in two hours: always in the future when the bag is new."""
+    start = now() + timedelta(hours=2)
+    return [
+        {
+            "flightNumber": "TK1587",
+            "origin": "IST",
+            "destination": "FRA",
+            "departureAt": iso(start),
+            "arrivalAt": iso(start + timedelta(hours=3)),
+        },
+        {
+            "flightNumber": "LH902",
+            "origin": "FRA",
+            "destination": "LHR",
+            "departureAt": iso(start + timedelta(hours=5)),
+            "arrivalAt": iso(start + timedelta(hours=6, minutes=30)),
+        },
+    ]
+
+
+def register_bag(agent, bag_tag):
+    """Returns True when the bag was registered now, False when it already existed."""
+    status, body = call(
+        "POST",
+        f"{GATEWAY}/api/v1/bags",
+        {"bagTag": bag_tag, "passengerRef": PASSENGER_REF, "legs": itinerary()},
+        bearer(agent),
+    )
+    if status == 409 and (body or {}).get("code") == "BAG_TAG_DUPLICATE":
+        return False
+    expect(f"register bag {bag_tag}", status, body, 201)
+    return True
+
+
+def journey(access_token, bag_tag):
+    status, body = call(
+        "GET", f"{GATEWAY}/api/v1/bags/{bag_tag}/journey", headers=bearer(access_token)
+    )
+    return expect(f"read journey {bag_tag}", status, body, 200)
+
+
+def wait_for_eureka(seconds=120):
+    """Waits until every expected application has an UP instance in the registry."""
+    credentials = f"{os.environ['EUREKA_USER']}:{os.environ['EUREKA_PASSWORD']}"
+    headers = {"Authorization": "Basic " + base64.b64encode(credentials.encode()).decode()}
+    deadline = time.monotonic() + seconds
+    while True:
+        status, body = call("GET", f"{EUREKA}/eureka/apps", headers=headers)
+        up = set()
+        if status == 200:
+            for app in body["applications"]["application"]:
+                if any(instance["status"] == "UP" for instance in app["instance"]):
+                    up.add(app["name"])
+        missing = EXPECTED_IN_EUREKA - up
+        if not missing:
+            return
+        if time.monotonic() > deadline:
+            raise Failure(f"not UP in Eureka (HTTP {status}): {', '.join(sorted(missing))}")
+        time.sleep(5)
+
+
+def run(main):
+    try:
+        main()
+    except Failure as failure:
+        print(f"FAILED: {failure}", file=sys.stderr)
+        sys.exit(1)

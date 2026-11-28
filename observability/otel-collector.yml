@@ -17,6 +17,11 @@ receivers:
 processors:
   batch: {}
 
+extensions:
+  # Answers on :13133 once the collector is up; otel-collector-ready in docker-compose.yml probes it.
+  health_check:
+    endpoint: 0.0.0.0:13133
+
 connectors:
   # Counts spans and records their duration per service, operation and status.
   span_metrics:
@@ -47,6 +52,7 @@ exporters:
     verbosity: basic
 
 service:
+  extensions: [health_check]
   pipelines:
     traces:
       receivers: [otlp]
