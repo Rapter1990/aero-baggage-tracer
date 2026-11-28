@@ -6,6 +6,9 @@ things no public call offers: the leg ids (journey-service internal export) and 
 The scripts run on the host against the ports docker-compose.yml publishes. The defaults are its
 dev-only ones; if you override one (in .env or the shell), set the same variable for the script.
 The scripts do not read .env themselves.
+
+DEV_ACCOUNT_PASSWORD is different: it changes nothing in the stack, where the dev accounts'
+password comes from the identity-service sample data. Set it only if you changed that password.
 """
 
 import base64
@@ -215,8 +218,16 @@ def wait_for_eureka(seconds=300):
     headers = {"Authorization": "Basic " + base64.b64encode(credentials.encode()).decode()}
     deadline = time.monotonic() + seconds
     while True:
-        status, body = call("GET", f"{EUREKA}/eureka/apps", headers=headers)
         up = set()
+        try:
+            # One attempt per round: with its own retries, call() would give up after
+            # RETRY_SECONDS, long before this deadline.
+            status, body = call(
+                "GET", f"{EUREKA}/eureka/apps", headers=headers, retry_unsure=False
+            )
+            answer = f"HTTP {status}"
+        except Failure as failure:
+            status, body, answer = None, None, str(failure)
         if status == 200:
             for app in body["applications"]["application"]:
                 if any(instance["status"] == "UP" for instance in app["instance"]):
@@ -225,7 +236,7 @@ def wait_for_eureka(seconds=300):
         if not missing:
             return
         if time.monotonic() > deadline:
-            raise Failure(f"not UP in Eureka (HTTP {status}): {', '.join(sorted(missing))}")
+            raise Failure(f"not UP in Eureka ({answer}): {', '.join(sorted(missing))}")
         time.sleep(5)
 
 
