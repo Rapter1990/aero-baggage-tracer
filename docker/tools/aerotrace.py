@@ -89,8 +89,13 @@ def _json(raw):
 
 def expect(what, status, body, *allowed):
     if status not in allowed:
-        code = (body or {}).get("code", "")
-        raise Failure(f"{what}: HTTP {status} {code}, expected {' or '.join(map(str, allowed))}")
+        error = body or {}
+        raise Failure(
+            f"{what}: HTTP {status} {error.get('code', '')}, expected"
+            f" {' or '.join(map(str, allowed))}."
+            # The id to search the service logs for (docker compose logs, or Grafana).
+            f" correlationId: {error.get('correlationId') or 'none'}"
+        )
     return (body or {}).get("data")
 
 
