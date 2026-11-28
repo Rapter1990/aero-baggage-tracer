@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.aerotrace.common.api.ApiError;
 import java.lang.reflect.Method;
+import java.net.SocketTimeoutException;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.slf4j.MDC;
@@ -16,6 +17,7 @@ import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.method.annotation.ExceptionHandlerMethodResolver;
 
@@ -125,11 +127,27 @@ class ErrorContractTest {
     assertThat(response.getBody().message()).doesNotContain("capacity-db-host");
   }
 
+  /** Likewise for a failed connection or a timeout: only the gateway answers 502, 503 or 504. */
   @Test
-  void serviceUnavailableIsA503ThatIsNeverInferredFromAStatus() {
+  void anIoFailureOfAServicesOwnOutgoingCallStaysAnInternalError() {
+    var ex =
+        new ResourceAccessException("capacity-db-host timed out", new SocketTimeoutException());
+
+    var chosen = new ExceptionHandlerMethodResolver(BaseExceptionHandler.class).resolveMethod(ex);
+
+    assertThat(chosen).isNotNull();
+    assertThat(chosen.getName()).isEqualTo("handleUnexpected");
+  }
+
+  @Test
+  void gatewayCodesHaveTheirStatusesAndAreNeverInferredFromOne() {
     assertThat(ErrorCode.SERVICE_UNAVAILABLE.httpStatus())
         .isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
-    assertThat(ErrorCode.fromStatus(503)).isEqualTo(ErrorCode.INTERNAL_ERROR);
+    assertThat(ErrorCode.BAD_GATEWAY.httpStatus()).isEqualTo(HttpStatus.BAD_GATEWAY);
+    assertThat(ErrorCode.GATEWAY_TIMEOUT.httpStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT);
+    for (int status : new int[] {502, 503, 504}) {
+      assertThat(ErrorCode.fromStatus(status)).isEqualTo(ErrorCode.INTERNAL_ERROR);
+    }
   }
 
   @Test
