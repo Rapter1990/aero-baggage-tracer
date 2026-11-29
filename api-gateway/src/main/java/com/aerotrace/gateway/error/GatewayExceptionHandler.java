@@ -42,8 +42,8 @@ import org.springframework.web.client.ResourceAccessException;
  *
  * <p>The service can also fail while its answer is being copied to the client. If nothing has been
  * sent yet, the gateway drops what it had of that answer and replies 504 or 502 as above. If part
- * of it is already on the way, no status can be changed and nothing may be added: the gateway
- * breaks the connection, so that the client cannot take the part for the whole answer.
+ * of it is already on the way, {@link UnfinishedAnswerResolver} sees the failure first and breaks
+ * the connection, so these handlers only run while an answer can still be given.
  *
  * <p>After a 502 or 504 the service may have processed the request, so their messages must not
  * invite a retry. Proxied answers are passed through and never raised, so a downstream service's
@@ -96,15 +96,7 @@ class GatewayExceptionHandler extends BaseExceptionHandler {
    */
   @ExceptionHandler(IOException.class)
   ResponseEntity<ApiError> handleBrokenAnswer(
-      IOException ex, HttpServletRequest request, HttpServletResponse response) throws IOException {
-    if (response.isCommitted()) {
-      // Thrown on, so that the container closes the connection without ending the response
-      // properly. Anything written here would be appended to the partial answer.
-      LOG.warn(
-          "An answer broke off after it had started; closing the connection: {}",
-          LogMasker.mask(ex.getMessage()));
-      throw ex;
-    }
+      IOException ex, HttpServletRequest request, HttpServletResponse response) {
     discardPartialAnswer(response);
     return ex instanceof SocketTimeoutException
         ? downstreamFailure(ErrorCode.GATEWAY_TIMEOUT, TIMED_OUT, ex, request)
