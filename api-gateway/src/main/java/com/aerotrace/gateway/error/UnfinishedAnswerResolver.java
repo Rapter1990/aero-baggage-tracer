@@ -65,7 +65,9 @@ class UnfinishedAnswerResolver implements HandlerExceptionResolver, Ordered {
     throw new AnswerLeftUnfinishedException();
   }
 
-  /** The container raises this one only when writing to the client fails. */
+  /**
+   * The container raises this one when its own connection fails, to the client: never downstream.
+   */
   private static boolean clientLeft(Throwable ex) {
     for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
       if (cause instanceof ClientAbortException) {
