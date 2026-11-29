@@ -148,6 +148,31 @@ class ComposeStackTest {
         .containsEntry("start_period", "300s");
   }
 
+  /** Both files mount the same prometheus.yml, so each must run everything it scrapes. */
+  @Test
+  @DisplayName("every host Prometheus scrapes is a service in both Compose files")
+  @SuppressWarnings("unchecked")
+  void everyScrapeTargetExists() throws IOException {
+    List<String> hosts;
+    try (Reader reader =
+        Files.newBufferedReader(
+            ROOT.resolve("observability/prometheus.yml"), StandardCharsets.UTF_8)) {
+      Map<String, Object> prometheus = new Yaml().load(reader);
+      hosts =
+          ((List<Map<String, Object>>) prometheus.get("scrape_configs"))
+              .stream()
+                  .flatMap(job -> ((List<Map<String, Object>>) job.get("static_configs")).stream())
+                  .flatMap(config -> ((List<String>) config.get("targets")).stream())
+                  .map(target -> target.substring(0, target.indexOf(':')))
+                  .toList();
+    }
+    assertThat(hosts).isNotEmpty();
+
+    for (String file : List.of("docker-compose.yml", "docker-compose-local.yml")) {
+      assertThat(services(file).keySet()).as("services of %s", file).containsAll(hosts);
+    }
+  }
+
   @Test
   @DisplayName("the seed and demo scripts are not Compose services")
   void toolsAreNotComposeServices() throws IOException {
