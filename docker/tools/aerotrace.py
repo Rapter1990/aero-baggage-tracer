@@ -12,6 +12,7 @@ password comes from the identity-service sample data. Set it only if you changed
 """
 
 import base64
+import http.client
 import json
 import os
 import sys
@@ -86,11 +87,26 @@ def call(method, url, body=None, headers=None, retry_unsure=True):
                 return response.status, _json(response.read())
         except urllib.error.HTTPError as error:
             if error.code not in retry_statuses or time.monotonic() > deadline:
-                return error.code, _json(error.read())
-        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+                return error.code, _error_body(error)
+        # HTTPException includes IncompleteRead: an answer that was cut off, which is how the
+        # gateway shows that a service failed partway through. The call may have taken effect.
+        except (
+            urllib.error.URLError,
+            TimeoutError,
+            ConnectionError,
+            http.client.HTTPException,
+        ) as error:
             if not retry_unsure or time.monotonic() > deadline:
                 raise Failure(f"{method} {url}: {error}") from error
         time.sleep(3)
+
+
+def _error_body(error):
+    """The parsed body of an error answer, or None if it cannot be read in full."""
+    try:
+        return _json(error.read())
+    except (OSError, http.client.HTTPException):
+        return None
 
 
 def _json(raw):

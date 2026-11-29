@@ -391,7 +391,7 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 
 **Acceptance criteria**
 - [x] On a clean clone with no `.env`, no registry login and no local AeroTrace images, `docker compose up -d` builds the working tree and starts `docker-compose.yml`.
-- [x] Within 10 minutes after the build (provisional limit, not yet measured), every long-running container with a healthcheck is `healthy` and `kafka-init` exits 0. The only exception is `otel-collector` (stock image, nothing to run a check with), documented in the README; it runs without restarts. `docker compose ps -a` shows this state, and names any container that has not reached it (the startup command does not wait for every service).
+- [x] Within 10 minutes after the build (provisional limit; in the last fresh-start test every container was ready 358 s after the command started, a build from a warm cache included), every long-running container with a healthcheck is `healthy` and `kafka-init` exits 0. The only exception is `otel-collector` (stock image, nothing to run a check with), documented in the README; it runs without restarts. `docker compose ps -a` shows this state, and names any container that has not reached it (the startup command does not wait for every service).
 - [x] Running `docker compose up -d` again, with the images already built, ends in the same healthy state.
 - [x] Every service image is multi-stage, non-root, health-checked and copies the Spring Boot layers separately; a source-only rebuild reuses the dependency layer.
 - [x] All expected services, listed in the docs, appear `UP` in Eureka (this also verifies the open Eureka criterion of #5).

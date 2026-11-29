@@ -220,7 +220,7 @@ Both need the dev accounts below (`LIQUIBASE_CONTEXTS=dev`, the Compose default)
 
 | Topic | What to know |
 |---|---|
-| Gateway | Port 8080, all interfaces; add a TLS proxy |
+| Gateway | Port 8080, all interfaces; add a TLS proxy that talks HTTP/1.1 to the gateway ([why](#api-response-format)) |
 | Passengers | Anyone can register |
 | Staff accounts | Only an ADMIN token can create them |
 | API docs | On by default. `DOCS_ENABLED=false` turns them off |
@@ -319,6 +319,8 @@ Compose publishes the direct ports. Each service has `/actuator/health` and `/v3
 | The connection is closed early | The service failed after part of its answer was already on the way. The status (for example `200`) has been sent and cannot change, so the gateway adds nothing and closes the connection without finishing the response |
 
 Treat a response that ends early (a chunked body without its last chunk, or fewer bytes than its `Content-Length`) as failed, whatever its status. HTTP/1.1 clients report this as an error.
+
+**A reverse proxy in front of the gateway must talk HTTP/1.1 to it.** Over HTTP/1.0 a response with no `Content-Length` has no way to show that it was cut off: it arrives as a `200` with an ordinary close and looks complete. Some proxies use HTTP/1.0 towards their upstreams unless told otherwise (in nginx, set `proxy_http_version 1.1`).
 
 After a `502`, a `504` or a response that ended early, do not blindly repeat a call that changes data: check what happened first, or repeat it only where the API makes that safe, e.g. with the same `Idempotency-Key`.
 
