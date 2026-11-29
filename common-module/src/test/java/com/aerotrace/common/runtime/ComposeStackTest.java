@@ -139,6 +139,15 @@ class ComposeStackTest {
         .containsEntry("start_period", "180s");
   }
 
+  /** On an empty volume, while everything else starts, it has needed over 200 s. */
+  @Test
+  @DisplayName("Elasticsearch has time for its first start while all the services start")
+  @SuppressWarnings("unchecked")
+  void elasticsearchHasTimeToStart() throws IOException {
+    assertThat((Map<String, Object>) services().get("elasticsearch").get("healthcheck"))
+        .containsEntry("start_period", "300s");
+  }
+
   @Test
   @DisplayName("the seed and demo scripts are not Compose services")
   void toolsAreNotComposeServices() throws IOException {
