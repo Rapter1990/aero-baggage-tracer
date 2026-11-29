@@ -44,6 +44,28 @@ public final class BrokenDownstream {
         });
   }
 
+  /**
+   * Takes one request, stops listening, then closes the connection without answering: a request
+   * sent again finds nothing to connect to.
+   */
+  public static String goneAfterOneRequest(List<String> received) {
+    ServerSocket server = listen();
+    Thread acceptor =
+        new Thread(
+            () -> {
+              try (Socket connection = server.accept()) {
+                String request = readHeaders(connection.getInputStream());
+                received.add(request.substring(0, request.indexOf(' ')));
+                server.close();
+              } catch (IOException e) {
+                throw new UncheckedIOException(e);
+              }
+            });
+    acceptor.setDaemon(true);
+    acceptor.start();
+    return uri(server);
+  }
+
   private interface Behavior {
     void handle(Socket connection);
   }
@@ -66,13 +88,14 @@ public final class BrokenDownstream {
     return uri(server);
   }
 
-  private static void readHeaders(InputStream in) throws IOException {
+  private static String readHeaders(InputStream in) throws IOException {
     StringBuilder read = new StringBuilder();
     byte[] buffer = new byte[1024];
     int count;
     while (!read.toString().contains("\r\n\r\n") && (count = in.read(buffer)) >= 0) {
       read.append(new String(buffer, 0, count, StandardCharsets.ISO_8859_1));
     }
+    return read.toString();
   }
 
   private static ServerSocket listen() {
