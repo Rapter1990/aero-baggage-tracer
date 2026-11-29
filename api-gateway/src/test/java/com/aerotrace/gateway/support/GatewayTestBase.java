@@ -36,6 +36,11 @@ public abstract class GatewayTestBase {
     registry.add("aerotrace.gateway.public-key", TestTokens::publicKeyPem);
   }
 
+  /** The gateway's port, for a test that must read the bytes on the connection itself. */
+  protected int gatewayPort() {
+    return port;
+  }
+
   protected HttpResponse<String> get(String path, String bearer, String... headers) {
     return new GatewayClient(port).get(path, bearer, headers);
   }

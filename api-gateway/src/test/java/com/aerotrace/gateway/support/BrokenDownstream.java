@@ -66,6 +66,28 @@ public final class BrokenDownstream {
     return uri(server);
   }
 
+  /**
+   * Starts to answer and then fails: writes {@code response} (a head and part of a body) exactly as
+   * given, then closes the connection, or with {@code thenSilent} leaves it open and sends no more.
+   */
+  public static String failingMidAnswer(String response, boolean thenSilent) {
+    return serve(
+        connection -> {
+          try {
+            readHeaders(connection.getInputStream());
+            connection.getOutputStream().write(response.getBytes(StandardCharsets.ISO_8859_1));
+            connection.getOutputStream().flush();
+            if (thenSilent) {
+              UNANSWERED.add(connection);
+            } else {
+              connection.close();
+            }
+          } catch (IOException e) {
+            throw new UncheckedIOException(e);
+          }
+        });
+  }
+
   private interface Behavior {
     void handle(Socket connection);
   }

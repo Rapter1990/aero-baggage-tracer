@@ -1,14 +1,21 @@
 package com.aerotrace.gateway.error;
 
 import com.aerotrace.common.api.ApiError;
+import com.aerotrace.common.correlation.CorrelationId;
 import com.aerotrace.common.error.BaseExceptionHandler;
 import com.aerotrace.common.error.ErrorCode;
 import com.aerotrace.common.logging.LogMasker;
+import com.aerotrace.gateway.ratelimit.RateLimitFilter;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.net.ConnectException;
 import java.net.NoRouteToHostException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import org.apache.hc.client5.http.ConnectTimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,7 +27,7 @@ import org.springframework.web.client.HttpServerErrorException;
 import org.springframework.web.client.ResourceAccessException;
 
 /**
- * The shared error handling, plus the ways a proxied call can fail before there is an answer to
+ * The shared error handling, plus the ways a proxied call can fail. Before there is an answer to
  * pass on:
  *
  * <ul>
@@ -32,6 +39,11 @@ import org.springframework.web.client.ResourceAccessException;
  *   <li>{@code 502 BAD_GATEWAY}: any other I/O failure, such as a connection that was closed or
  *       reset without an answer.
  * </ul>
+ *
+ * <p>The service can also fail while its answer is being copied to the client. If nothing has been
+ * sent yet, the gateway drops what it had of that answer and replies 504 or 502 as above. If part
+ * of it is already on the way, no status can be changed and nothing may be added: the gateway
+ * breaks the connection, so that the client cannot take the part for the whole answer.
  *
  * <p>After a 502 or 504 the service may have processed the request, so their messages must not
  * invite a retry. Proxied answers are passed through and never raised, so a downstream service's
@@ -51,6 +63,10 @@ class GatewayExceptionHandler extends BaseExceptionHandler {
       "The service did not answer in time. The request may still have been processed.";
   private static final String NO_VALID_ANSWER =
       "The service did not give a valid answer. The request may still have been processed.";
+
+  /** Headers the gateway itself has set by then, which an answer of its own keeps. */
+  private static final List<String> GATEWAY_HEADERS =
+      List.of(CorrelationId.HEADER, RateLimitFilter.REMAINING_HEADER);
 
   @ExceptionHandler(HttpServerErrorException.class)
   ResponseEntity<ApiError> handleServerError(
@@ -72,6 +88,43 @@ class GatewayExceptionHandler extends BaseExceptionHandler {
       return downstreamFailure(ErrorCode.GATEWAY_TIMEOUT, TIMED_OUT, ex, request);
     }
     return downstreamFailure(ErrorCode.BAD_GATEWAY, NO_VALID_ANSWER, ex, request);
+  }
+
+  /**
+   * A plain {@link IOException} is not the failure of the call itself (that is a {@link
+   * ResourceAccessException}) but of reading or passing on the answer that followed it.
+   */
+  @ExceptionHandler(IOException.class)
+  ResponseEntity<ApiError> handleBrokenAnswer(
+      IOException ex, HttpServletRequest request, HttpServletResponse response) throws IOException {
+    if (response.isCommitted()) {
+      // Thrown on, so that the container closes the connection without ending the response
+      // properly. Anything written here would be appended to the partial answer.
+      LOG.warn(
+          "An answer broke off after it had started; closing the connection: {}",
+          LogMasker.mask(ex.getMessage()));
+      throw ex;
+    }
+    discardPartialAnswer(response);
+    return ex instanceof SocketTimeoutException
+        ? downstreamFailure(ErrorCode.GATEWAY_TIMEOUT, TIMED_OUT, ex, request)
+        : downstreamFailure(ErrorCode.BAD_GATEWAY, NO_VALID_ANSWER, ex, request);
+  }
+
+  /**
+   * Removes the status, headers and body copied from the service so far, above all a {@code
+   * Content-Length} that the gateway's own body would not match.
+   */
+  private static void discardPartialAnswer(HttpServletResponse response) {
+    Map<String, String> keep = new LinkedHashMap<>();
+    for (String name : GATEWAY_HEADERS) {
+      String value = response.getHeader(name);
+      if (value != null) {
+        keep.put(name, value);
+      }
+    }
+    response.reset();
+    keep.forEach(response::setHeader);
   }
 
   private static boolean neverConnected(Throwable cause) {
