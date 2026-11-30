@@ -152,13 +152,75 @@ Notes on keys:
 
 ## Running the stack with Docker Compose
 
+`docker-compose.yml` runs every service with its infrastructure and observability. The commands below are the same in PowerShell and Bash. Run them from the repository root.
+
+### Prerequisites
+
+| Need | Value |
+|---|---|
+| Docker | Docker Desktop or Engine with BuildKit and Compose v2 (tested with 2.33.1). No local Java or Maven |
+| Python | Python 3, standard library only, for the seed and demo scripts (not needed to run the stack). On Linux and macOS the command may be `python3` |
+| Memory for Docker | 8 GB (tested; the running containers used about 5.5 GB) |
+| Free disk | Plan for about 20 GB of images, build cache and volumes (an estimate, not measured) |
+| Network | The first build downloads base images and Maven dependencies. No registry login |
+| Ports | 1111-1118, 3000, 8025, 8080, 8090, 8761, 9090, 9091, 9093, 9200, 29092 |
+
+The stack uses fixed container names, so stop the infrastructure of `docker-compose-local.yml` (or any other copy of the stack) first: `docker compose -f docker-compose-local.yml down`.
+
+### Start
+
 ```bash
 docker compose up -d
 ```
 
+The command builds the images from your working tree and starts everything. Docker reuses its cache, so after a change in the sources the images are built again and the base and dependency layers are reused.
+
+It can return before every service is ready. Check the state and repeat until nothing says `starting`:
+
+```bash
+docker compose ps -a
+```
+
+Ready means that every container is `healthy`, except `otel-collector` (`running`, see below) and `kafka-init` (exited with code 0). After the build this can take a few minutes. For a container that is `unhealthy` or keeps restarting, read `docker compose logs <name>`.
+
 | Topic | What to know |
 |---|---|
-| Gateway | Port 8080, all interfaces; add a TLS proxy |
+| Readiness | Every long-running container has a healthcheck except `otel-collector`: its stock image has no shell and no health command, so Docker only reports that it is running. If traces, metrics or logs are missing, read `docker compose logs otel-collector`. Loki is checked with `loki -health`. Both Compose files do this |
+| First minute | Right after start-up, and after a service restarts, the gateway can answer `503 SERVICE_UNAVAILABLE` for that service for about half a minute, until its copy of the registry has it. Retry shortly. The seed and demo scripts wait for this (see also the gateway answers under [API response format](#api-response-format)) |
+| Eureka | `http://localhost:8761` (user and password `eureka`) lists, as `UP`: `API-GATEWAY`, `CONFIG-SERVER`, `IDENTITY-SERVICE`, `JOURNEY-SERVICE`, `RISK-STREAMS-SERVICE`, `RECOVERY-SERVICE`, `CAPACITY-SERVICE`, `SEARCH-SERVICE`, `NOTIFICATION-SERVICE`. This can take a minute after the containers are healthy |
+| Published images | Once CI publishes them (issue #20): put `AEROTRACE_PULL_POLICY=always`, `REGISTRY` and `TAG` in `.env`, then `docker compose up -d --no-build`. Keep them there: without them, a later `docker compose up` builds your working tree again |
+
+### Seed data and the duplicate/late scan demo
+
+With the stack running:
+
+```bash
+python docker/tools/seed.py
+```
+
+```bash
+python docker/tools/demo.py
+```
+
+| Command | What it does |
+|---|---|
+| `seed` | Waits for the services in Eureka and for the gateway to route to them. Registers bag `9900000001` (IST-FRA-LHR, passenger `dummy.passenger`) and gives each of its legs 5 recovery slots, through the APIs. A second run adds nothing |
+| `demo` | Registers a new bag, sends a scan twice with one `Idempotency-Key` (the second is `duplicate: true`, one change, one audit row), then a scan 30 minutes old (kept in the audit, flagged late, journey unchanged). Exits non-zero if any check fails. Repeatable |
+
+Both need the dev accounts below (`LIQUIBASE_CONTEXTS=dev`, the Compose default). They call the published ports (8080, 1113, 8761) and use the dev-only defaults of `docker-compose.yml`. They do not read `.env`: if you override `SEARCH_EXPORT_SERVICE_TOKEN`, `EUREKA_USER` or `EUREKA_PASSWORD`, set the same variable in your shell. The dev accounts' password is not a setting of the stack: it comes from the sample data. `DEV_ACCOUNT_PASSWORD` only tells the scripts which password to send, for accounts whose password you have changed. The scripts are in [docker/tools](docker/tools). For late, duplicate and out-of-order input to the Kafka consumers only, see [kafka/replay](kafka/replay/README.md).
+
+### Stop and reset
+
+| Command | Effect |
+|---|---|
+| `docker compose down` | Stops and removes the containers. The named volumes (PostgreSQL, Elasticsearch, Tempo, Loki, Streams state) stay. Kafka topics and Prometheus data are lost |
+| `docker compose down -v` | Also deletes the volumes: **all stack data is gone** |
+
+### Settings
+
+| Topic | What to know |
+|---|---|
+| Gateway | Port 8080, all interfaces; add a TLS proxy that talks HTTP/1.1 to the gateway ([why](#api-response-format)) |
 | Passengers | Anyone can register |
 | Staff accounts | Only an ADMIN token can create them |
 | API docs | On by default. `DOCS_ENABLED=false` turns them off |
@@ -248,6 +310,19 @@ Compose publishes the direct ports. Each service has `/actuator/health` and `/v3
 | `code` | Stable value, e.g. `VALIDATION_ERROR` |
 | `validationErrors` | Field and broken rule, never the value |
 | Standard formats | Not wrapped |
+
+| Gateway answer | When |
+|---|---|
+| `503` `SERVICE_UNAVAILABLE` | The request was not delivered. The gateway has no instance of the target service (e.g. until its copy of the Eureka registry lists a service that just started), or cannot connect to it (e.g. the registry still lists an instance that stopped). Retry shortly |
+| `502` `BAD_GATEWAY` | No valid answer, e.g. the connection was closed or reset, also partway through an answer of which nothing had been passed on yet. The request may have been processed |
+| `504` `GATEWAY_TIMEOUT` | Connected, but no answer within the read timeout (30s), or the answer stalled that long before any of it was passed on. The request may have been processed |
+| The connection is closed early | The service failed after part of its answer was already on the way. The status (for example `200`) has been sent and cannot change, so the gateway adds nothing and closes the connection without finishing the response |
+
+Treat a response that ends early (a chunked body without its last chunk, or fewer bytes than its `Content-Length`) as failed, whatever its status. HTTP/1.1 clients report this as an error.
+
+**A reverse proxy in front of the gateway must talk HTTP/1.1 to it.** Over HTTP/1.0 a response with no `Content-Length` has no way to show that it was cut off: it arrives as a `200` with an ordinary close and looks complete. Some proxies use HTTP/1.0 towards their upstreams unless told otherwise (in nginx, set `proxy_http_version 1.1`).
+
+After a `502`, a `504` or a response that ended early, do not blindly repeat a call that changes data: check what happened first, or repeat it only where the API makes that safe, e.g. with the same `Idempotency-Key`.
 
 ## Rate limits and lockout of the authentication endpoints
 

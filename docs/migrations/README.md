@@ -69,5 +69,6 @@ Every changeset carries a `--rollback`. Roll back with Liquibase against the ser
 | Dropping a column or table (a future contract step) | none that restores data | all of it. Take the backup first, and expect to restore it rather than roll back. |
 | A backfill that overwrote old values | none | the old values. The V2 here never does: it only fills `NULL`. |
 | A changeset whose `--rollback` is a comment or missing | `rollback` refuses | n/a. Fix forward with a new changeset. |
+| capacity-service `006`: resource ids widened to `varchar(64)` | Narrows back to `varchar(32)`, which PostgreSQL refuses (`value too long`) while any longer id exists. Every journey leg id is 36 characters, so this works only before the first real leg gets capacity. After that, fix forward | none: the refused rollback changes nothing |
 
 A rollback is for the window between a release and its first writes. After that, prefer a new changeset that fixes forward (ADR 0007, decision 2).

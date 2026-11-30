@@ -101,6 +101,32 @@ services:
     networks:
       - aerotrace
 
+  # Prometheus metrics of Elasticsearch (cluster health, heap, indexes, search and indexing rates)
+  # for the "AeroTrace - Elasticsearch" Grafana dashboard. Prometheus scrapes it on 9114; the port
+  # is not published. It logs in with the same elastic user (ES_USERNAME/ES_PASSWORD, not in a URL).
+  elasticsearch-exporter:
+    image: prometheuscommunity/elasticsearch-exporter:latest
+    container_name: elasticsearch-exporter
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9114/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+    command:
+      - --es.uri=http://elasticsearch:9200
+      - --es.all
+      - --es.indices
+    environment:
+      ES_USERNAME: elastic
+      ES_PASSWORD: ${ELASTIC_PASSWORD:-dev-only-elastic-password}
+    depends_on:
+      elasticsearch:
+        condition: service_healthy
+    networks:
+      - aerotrace
+
   # Web UI for Kafka: topics, messages, consumer groups. The outbox events of the journey-service
   # (topic baggage.scan.received.v1) show up here. Open http://localhost:8090.
   kafka-ui:
@@ -179,6 +205,13 @@ services:
   loki:
     image: grafana/loki:latest
     container_name: loki
+    # The image has no shell; loki itself asks its own /ready endpoint.
+    healthcheck:
+      test: ["CMD", "/usr/bin/loki", "-health"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 60s
     restart: unless-stopped
     command: ["-config.file=/etc/loki/loki.yaml"]
     volumes:
@@ -188,6 +221,7 @@ services:
       - aerotrace
 
   otel-collector:
+    # No healthcheck: the image has no shell and no health command to run one with.
     image: otel/opentelemetry-collector-contrib:latest
     container_name: otel-collector
     ports:

@@ -10,7 +10,7 @@ public final class CapacityRules {
   public static final String EVENT_TYPE_CAPACITY_CHANGED = "recovery.capacity.changed";
   public static final int CAPACITY_EVENT_SCHEMA_VERSION = 1;
 
-  public static final int MAX_RESOURCE_ID_LENGTH = 32;
+  public static final int MAX_RESOURCE_ID_LENGTH = 64;
   public static final int MAX_SLOTS_PER_RESERVATION = 100;
   public static final int MAX_TOTAL_SLOTS = 100_000;
   public static final int MAX_IDEMPOTENCY_KEY_LENGTH = 128;

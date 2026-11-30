@@ -9,3 +9,5 @@ databaseChangeLog:
       file: db/changelog/changes/004-audit-columns.sql
   - include:
       file: db/changelog/changes/005-confirmed-by.sql
+  - include:
+      file: db/changelog/changes/006-resource-id-uuid.sql

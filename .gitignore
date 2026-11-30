@@ -3,6 +3,7 @@ target/
 *.iml
 .vscode/
 .env
+.env.example
 *.log
 .DS_Store
-.env.example
+__pycache__/

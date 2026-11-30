@@ -30,6 +30,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
  */
 public class RateLimitFilter extends OncePerRequestFilter {
 
+  /** How many requests the caller has left. */
+  public static final String REMAINING_HEADER = "X-RateLimit-Remaining";
+
   private static final String API_PREFIX = "/api/v1/";
   private static final String AUTH_PREFIX = "/api/v1/auth/";
 
@@ -77,7 +80,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
     RateLimiter.Decision decision = limiter.tryAcquire(callerKey(address));
     if (decision.remaining() >= 0) {
-      response.setHeader("X-RateLimit-Remaining", String.valueOf(decision.remaining()));
+      response.setHeader(REMAINING_HEADER, String.valueOf(decision.remaining()));
     }
     if (decision.allowed()) {
       chain.doFilter(request, response);

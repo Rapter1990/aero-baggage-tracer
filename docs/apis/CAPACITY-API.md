@@ -79,6 +79,7 @@ Answer of a resource (`PUT` and `GET`), with who created and last changed it:
 | Topic | Rule |
 |---|---|
 | Resource | One resource per leg: `legId` of the request is the resource id |
+| Resource id | 1 to 64 letters, digits, `.`, `_` or `-`, so the journey-service's 36-character UUID leg ids fit (migration `006`) |
 | BR-04 | Slots are taken by one conditional `UPDATE ... WHERE remaining_slots >= :slots`. 50 parallel requests for 10 slots succeed exactly 10 times |
 | Reservation id | Chosen by the caller. Repeating the same request answers with the same hold and takes nothing more |
 | Reused id | The same id with other content is `409 VERSION_CONFLICT` |
