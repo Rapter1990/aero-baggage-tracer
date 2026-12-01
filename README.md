@@ -32,7 +32,7 @@ Claude Code subagents are in [.claude/agents](.claude/agents). Reusable workflow
 | `security-reviewer` | JWT, roles, PII, secrets | no |
 | `code-reviewer` | Diff review before merge | no |
 | `test-engineer` | Unit, integration, concurrency, security tests | tests |
-| `devops-engineer` | Docker, Kubernetes, CI/CD, observability | yes |
+| `devops-engineer` | Docker, CI/CD, observability | yes |
 | `manual-qa-tester` | Black-box tests of the running system | no |
 
 ### Delegation map
@@ -45,7 +45,7 @@ Claude Code subagents are in [.claude/agents](.claude/agents). Reusable workflow
 | Kafka consumers and Streams | `kafka-streams-engineer` |
 | Persistence | `database-reviewer` |
 | Auth, PII, secrets | `security-reviewer` |
-| Docker, K8s, CI/CD | `devops-engineer` |
+| Docker, CI/CD | `devops-engineer` |
 | Tests | `test-engineer` |
 | Final review | `code-reviewer` |
 | Running-system check | `manual-qa-tester` |

@@ -42,7 +42,7 @@ Sources of truth: [BUSINESS_RULES.md](BUSINESS_RULES.md) and [ACCEPTANCE_TESTS.m
 | AT-19 | #12 | capacity side: `RedisOfflineTest` (the service has no Redis; an unreachable Redis cannot change the 50-for-10 result); recovery side (no duplicate case with Redis down): `RedisDownTest` |
 | AT-20 | #19 | |
 | AT-21 | #19 | |
-| AT-22 | #11, #18 | application level: `ApplicationRestartTest` (a second instance on the same database finds the committed case, history and events). The Minikube pod restart is #18 |
+| AT-22 | #11 | application level: `ApplicationRestartTest` (a second instance on the same database finds the committed case, history and events). |
 | AT-23 | #20 | |
 | AT-24 | #20 | |
 

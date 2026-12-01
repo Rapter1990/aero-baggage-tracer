@@ -97,13 +97,13 @@ Service registration and discovery for the development profile.
 - Client config template for all services (instance id, lease renewal, health-check URL).
 - **Authenticated registry**: HTTP Basic (`EUREKA_USER` / `EUREKA_PASSWORD`, no default password) on the registry API and dashboard; only `/actuator/health` is open. Clients pass the credentials in the service URL (`http://user:password@host:8761/eureka/`), never stored in the repo. Without this anyone who can reach port 8761 could register a fake service and receive forwarded bearer tokens.
 - The registry exports traces and metrics over OTLP to the OpenTelemetry Collector (Tempo, Prometheus, Grafana), like every other service; its traces are mostly the Eureka protocol (registrations, heartbeats, fetches).
-- Document how discovery works in Compose (Eureka) vs Minikube (Kubernetes Services/DNS) and when each is used.
+- Document how discovery works in Compose (Eureka).
 
 **Acceptance criteria**
 - [x] Services register and appear in the Eureka dashboard in Compose.
 - [x] Health check usable by Compose `healthcheck`.
 - [x] Registry reads and registrations are refused (401) without valid credentials; clients with credentials register (tested).
-- [ ] Short doc section comparing Compose vs Minikube discovery.
+- [ ] Short doc section on how Eureka discovery works in Compose.
 
 ---
 
@@ -111,19 +111,19 @@ Service registration and discovery for the development profile.
 `[module:config] [priority:p1]` · Depends on #1
 
 **Description**
-Centralized, profile-based configuration (dev / compose / k8s). *Note: not in the case-study module list (§4); included as requested. Mark optional if K8s ConfigMaps/Secrets are deemed sufficient.*
+Centralized, profile-based configuration (dev / compose). *Note: not in the case-study module list (§4); included as requested. *
 
 **Scope**
-- Spring Cloud Config Server (native or Git backend), per-service config files, profiles `dev`, `compose`, `k8s`.
+- Spring Cloud Config Server (native or Git backend), per-service config files, profiles `dev`, `compose`.
 - Airport-specific thresholds (e.g. 20‑min risk threshold) and Kafka/Redis/DB endpoints externalized.
-- Secrets are **not** stored in the repo; use env vars / K8s Secrets. Eureka URLs in the config repo carry `${EUREKA_USER}` / `${EUREKA_PASSWORD}` placeholders that each client resolves from its own environment (the config server never sees or sends the password).
+- Secrets are **not** stored in the repo; use env vars. Eureka URLs in the config repo carry `${EUREKA_USER}` / `${EUREKA_PASSWORD}` placeholders that each client resolves from its own environment (the config server never sees or sends the password).
 - The config server itself exports traces and metrics over OTLP to the OpenTelemetry Collector (Tempo, Prometheus, Grafana), and the shared config-repo template gives every service the same OTLP, sampling and metric-tag settings (placeholders the client resolves).
 - Clients use `spring.config.import` with fail-fast and retry.
 
 **Acceptance criteria**
 - [ ] A service boots with config pulled from the server in Compose.
 - [ ] Refresh of a non-secret property works without restart (or documented limitation).
-- [ ] Decision recorded in an ADR (Config Server vs ConfigMaps).
+- [ ] Decision recorded in an ADR (Config Server vs plain environment variables).
 
 ---
 
@@ -252,7 +252,7 @@ Recovery case state machine, handler assignment and action orchestration.
 
 **Requirement coverage** (wording in `docs/requirements/`)
 - BR-01, BR-05, BR-07; AT-09, AT-10, AT-12 are proven in this issue.
-- AT-14 is proven here with a real Kafka broker (`KafkaOutageTest`). AT-22 is proven here at application level (`ApplicationRestartTest`); the same check with a real Minikube pod restart needs the manifests of #18.
+- AT-14 is proven here with a real Kafka broker (`KafkaOutageTest`). AT-22 is proven here at application level (`ApplicationRestartTest`); a restart of a real container is checked with Docker Compose.
 
 **Acceptance criteria**
 - [x] BR-01: at most one active case per bag + leg, also under parallel requests and with Redis down (AT-09; `RecoveryCaseApiTest`, `RedisDownTest`).
@@ -261,8 +261,7 @@ Recovery case state machine, handler assignment and action orchestration.
 - [x] BR-07: a RESOLVED case cannot be reopened; a new leg needs a new case key.
 - [x] AT-09, AT-10, AT-12 (`RecoveryCaseApiTest`, `RecoveryStateMachineTest`, `CapacitySagaTest`).
 - [x] AT-14: Kafka stopped during a move, the move commits, and the events are published in order when the broker is back, at least once: an attempt the outage cut off may land twice with the same event id, which consumers dedupe (`KafkaOutageTest`, a real broker).
-- [x] AT-22 at application level: a restarted instance keeps the committed case, history and events and carries on (`ApplicationRestartTest`). The restart of a real Minikube pod is demonstrated in #18.
-- [x] `GET /recovery-cases` pages and sorts deterministically; `Idempotency-Key` retries (create and move) have no second effect (`CaseOperationsApiTest`).
+- [x] AT-22 at application level: a restarted instance keeps the committed case, history and events and carries on (`ApplicationRestartTest`).- [x] `GET /recovery-cases` pages and sorts deterministically; `Idempotency-Key` retries (create and move) have no second effect (`CaseOperationsApiTest`).
 - [x] Unit tests for strategies, guards, compensation.
 - [x] Every test of a BR/AT starts its `@DisplayName` with its id; `docs/requirements/TRACEABILITY.md` is updated.
 
@@ -343,11 +342,11 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 `[kafka] [priority:p1]` · Depends on #4 · Spec §8
 
 **Scope**
-- Topic definitions (partitions, key, retention) for all six topics; Compose + K8s provisioning.
+- Topic definitions (partitions, key, retention) for all six topics; Compose provisioning.
 - Retry/backoff, dead-letter publisher, poison-message policy; operator inspection tooling for `baggage.dead-letter.v1`.
 - Example replay dataset (late, duplicate, out-of-order) + replay script.
 - ADR: exactly-once business effects (outbox + `processed_event`).
-- Search rebuild support (ADR 0004, #13): `baggage.risk.changed.v1` as `cleanup.policy=compact,delete` with a long retention so the search-service can replay it from offset 0; the new topic `baggage.bag.registered.v1` (key `bagTag`, added to `Topics.ALL`) with partitions, retention and Compose + K8s provisioning; contract/serialization tests for the new payload revisions (`CaseChangedPayload` revision 2, `baggage.bag.registered.v1`).
+- Search rebuild support (ADR 0004, #13): `baggage.risk.changed.v1` as `cleanup.policy=compact,delete` with a long retention so the search-service can replay it from offset 0; the new topic `baggage.bag.registered.v1` (key `bagTag`, added to `Topics.ALL`) with partitions, retention and Compose provisioning; contract/serialization tests for the new payload revisions (`CaseChangedPayload` revision 2, `baggage.bag.registered.v1`).
 
 **Acceptance criteria**
 - [x] AT-14: stop Kafka mid-transition, restart, committed event is replayed (`KafkaOutageTest` in the recovery-service, `JourneyKafkaOutageTest` for the journey-service outbox; both against a real paused broker).
@@ -356,7 +355,6 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - [x] Replay dataset and script: `kafka/replay` (`ReplayDatasetTest` keeps it valid).
 - [x] Dead-letter inspection: `kafka/dlq/inspect-dlq.ps1` (read only, `rawPayload` only with `-Raw`).
 - [x] ADR 0006: exactly-once business effects, retry and dead-letter policy.
-- [ ] Kubernetes topic provisioning: open, it needs the manifests of #18 (the Compose provisioning is done).
 
 ---
 
@@ -387,7 +385,7 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - Sample seed data (a journey and the capacity it needs, created through the APIs with the dev accounts) by a Python script run on the host, not a Compose service, and one startup command that works in both PowerShell and Bash: `docker compose up -d` (no wrapper script).
 - Duplicate/late scan demo through the gateway. `kafka/replay/replay.ps1` writes straight to Kafka, which the journey-service does not consume: keep it for the downstream consumers and say so in `kafka/replay/README.md`.
 - If an example env file is shipped, un-ignore it (`.gitignore` ignores `.env.example`).
-- Out of scope: publishing images (#20), hardened defaults and image pinning (#27), dashboards, alerts and tracing (#19), Minikube (#18).
+- Out of scope: publishing images (#20), hardened defaults and image pinning (#27), dashboards, alerts and tracing (#19). Kubernetes/Minikube is not part of this project; Docker Compose is the only runtime.
 
 **Acceptance criteria**
 - [x] On a clean clone with no `.env`, no registry login and no local AeroTrace images, `docker compose up -d` builds the working tree and starts `docker-compose.yml`.
@@ -399,20 +397,6 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - [x] A demo command sends scans through `POST /api/v1/scans` on the gateway, with times relative to now, and asserts that resending a scan with the same `Idempotency-Key` returns `202` with `duplicate: true`, with one effective change and one audit row.
 - [x] The same demo asserts that a scan older than the grace is kept in the audit, is flagged late (`lateEvent: true`, how the API shows the `LATE_EVENT` flag of BR-06) and leaves the journey state unchanged.
 - [x] The README covers prerequisites (including memory and disk), start, seed, demo, stop and data reset.
-
----
-
-## #18 Kubernetes / Minikube manifests (or Helm)
-`[devops] [k8s] [priority:p1]` · Depends on #17 · Spec §13
-
-**Scope**
-- Deployments, Services, ConfigMaps, Secrets (secret-management doc for Minikube), PVCs, probes, resource requests/limits.
-- journey-service with 2 replicas; correctness during pod restart and rolling update (AT-22).
-- Document port-forwarding, discovery and gateway routing in Minikube.
-
-**Acceptance criteria**
-- [ ] AT-22; rolling update with zero lost committed events.
-- [ ] `kubectl apply` / `helm install` documented end-to-end.
 
 ---
 
@@ -438,7 +422,7 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 
 **Scope**
 - PR workflow: Java 25 build, format check, unit + Testcontainers tests, JUnit/coverage publishing, SonarQube gate, Docker image build.
-- Main workflow (after gate): version tags, push to configurable registry, deploy to Minikube (self-hosted runner or manual runbook).
+- Main workflow (after gate): version tags, push to configurable registry.
 - Dependency and image scanning; secret scanning; never deploy failing images.
 - Rollback recipe + post-deploy smoke test (gateway, scan processing, Grafana metrics).
 

@@ -56,7 +56,7 @@ class ConfigServerApplicationTest {
 
   @Test
   void sharedRiskThresholdIs20ForEveryProfile() {
-    for (String profile : List.of("default", "dev", "compose", "k8s")) {
+    for (String profile : List.of("default", "dev", "compose")) {
       assertThat(resolve("risk-streams-service", profile, "aerotrace.risk.threshold-minutes"))
           .as("profile %s", profile)
           .isEqualTo(20);
@@ -65,7 +65,7 @@ class ConfigServerApplicationTest {
 
   @Test
   void searchServiceGetsItsReportAndIndexSettingsAndNoSecrets() {
-    for (String profile : List.of("default", "dev", "compose", "k8s")) {
+    for (String profile : List.of("default", "dev", "compose")) {
       assertThat(resolve("search-service", profile, "aerotrace.search.report.max-range"))
           .as("profile %s", profile)
           .isEqualTo("31d");
@@ -78,7 +78,7 @@ class ConfigServerApplicationTest {
 
   @Test
   void notificationServiceGetsItsDeliveryAndRetentionSettingsAndNoSecrets() {
-    for (String profile : List.of("default", "dev", "compose", "k8s")) {
+    for (String profile : List.of("default", "dev", "compose")) {
       assertThat(resolve("notification-service", profile, "aerotrace.notification.retention"))
           .as("profile %s", profile)
           .isEqualTo("90d");
@@ -104,7 +104,6 @@ class ConfigServerApplicationTest {
         .isEqualTo("localhost:9092");
     assertThat(resolve("journey-service", "compose", "aerotrace.kafka.bootstrap-servers"))
         .isEqualTo("kafka:9092");
-    assertThat(resolve("journey-service", "k8s", "aerotrace.db.host")).isEqualTo("postgres");
   }
 
   @Test
@@ -123,7 +122,7 @@ class ConfigServerApplicationTest {
 
   @Test
   void sharedTelemetrySettingsPointEveryServiceAtTheCollector() {
-    for (String profile : List.of("default", "dev", "compose", "k8s")) {
+    for (String profile : List.of("default", "dev", "compose")) {
       assertThat(resolve("journey-service", profile, "management.otlp.metrics.export.url"))
           .as("metrics url, profile %s", profile)
           .isEqualTo("${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:http://localhost:4318/v1/metrics}");
@@ -144,7 +143,7 @@ class ConfigServerApplicationTest {
   void sharedEurekaInstanceIdFollowsTheApplicationHostPortFormat() {
     // Every service registers as <application>:<hostname>:<port>; the client fills the
     // placeholders.
-    for (String profile : List.of("default", "dev", "compose", "k8s")) {
+    for (String profile : List.of("default", "dev", "compose")) {
       assertThat(resolve("journey-service", profile, "eureka.instance.instance-id"))
           .as("profile %s", profile)
           .isEqualTo(

@@ -57,7 +57,7 @@ public record RecoveryProperties(
   /**
    * The capacity-service client.
    *
-   * @param baseUrl where the capacity-service answers (a Compose or Kubernetes service name)
+   * @param baseUrl where the capacity-service answers (a Compose service name)
    * @param connectTimeout how long to wait for a connection
    * @param readTimeout how long to wait for an answer; a slower call counts as unavailable
    * @param holdTimeout how long a case may stay RESERVED before its hold is released and the case

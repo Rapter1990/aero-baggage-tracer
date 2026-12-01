@@ -12,7 +12,7 @@
 
     <artifactId>config-server</artifactId>
     <name>config-server</name>
-    <description>Spring Cloud Config Server (native backend) for dev, compose and k8s profiles</description>
+    <description>Spring Cloud Config Server (native backend) for dev and compose profiles</description>
 
     <dependencies>
         <dependency>

@@ -103,7 +103,7 @@ aerotrace:
       # Processed event ids are forgotten after this; keep it longer than the topics' retention (7d).
       dedupe-retention: ${RECOVERY_DEDUPE_RETENTION:14d}
     capacity:
-      # Where the capacity-service answers (the Compose / Kubernetes service name).
+      # Where the capacity-service answers (the Compose service name).
       base-url: ${CAPACITY_SERVICE_URL:http://localhost:1116}
       # A slower capacity-service counts as unavailable: the move is refused with 503, nothing stays held.
       connect-timeout: ${CAPACITY_CONNECT_TIMEOUT:2s}
