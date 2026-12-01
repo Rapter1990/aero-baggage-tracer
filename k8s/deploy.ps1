@@ -11,8 +11,8 @@
   The Minikube profile, which is also the kubectl context. Default: minikube.
 
 .PARAMETER Resize
-  If the cluster has less than 6 GB of memory or 6 CPUs, enlarge it in place with "docker update".
-  What is in the cluster is kept. Without this switch a small cluster stops the script.
+  If the cluster has less than 6 GB of memory or 6 CPUs, raise what is too low in place with
+  "docker update". What is in the cluster is kept. Without this switch a small cluster stops the script.
 
 .PARAMETER SkipBuild
   Use the images already on this machine.
@@ -34,10 +34,24 @@ $Services = 'identity-service', 'journey-service', 'risk-streams-service', 'reco
   'capacity-service', 'search-service', 'notification-service', 'api-gateway'
 $InfraImages = 'postgres:latest', 'redis:latest', 'apache/kafka:latest',
   'docker.elastic.co/elasticsearch/elasticsearch:9.5.6'
+# The image names in k8s/base.
+$ImageRegistry = 'ghcr.io/rapter1990'
+$ImageTag = 'latest'
 $NeededCpus = 6
 $NeededMemoryMb = 6144
 
 function Write-Step($text) { Write-Host "`n==> $text" -ForegroundColor Cyan }
+
+# The "docker update" options that enlarge a cluster; none when it is large enough. Only a limit
+# that is too low is changed, so the other one is never made smaller. 0 means no limit.
+function Get-ResizeArguments([long]$MemoryBytes, [long]$NanoCpus) {
+  if ($MemoryBytes -gt 0 -and $MemoryBytes -lt $NeededMemoryMb * 1MB) {
+    '--memory', "${NeededMemoryMb}m", '--memory-swap', "${NeededMemoryMb}m"
+  }
+  if ($NanoCpus -gt 0 -and $NanoCpus -lt $NeededCpus * 1e9) {
+    '--cpus', "$NeededCpus"
+  }
+}
 
 # Native tools report progress on stderr, so only their exit code says whether they failed.
 function Invoke-Tool([string]$Tool, [string[]]$Arguments) {
@@ -76,30 +90,39 @@ try {
   # the pods really get, although Kubernetes reports the size of the whole Docker machine.
   $limits = (docker inspect $ClusterName --format '{{.HostConfig.Memory}} {{.HostConfig.NanoCpus}}') -split ' '
   if ($LASTEXITCODE -ne 0) { throw "No container '$ClusterName': this script needs the docker driver" }
-  $memoryMb = [long]$limits[0] / 1MB
-  $cpus = [long]$limits[1] / 1e9
-  $tooSmall = ($memoryMb -gt 0 -and $memoryMb -lt $NeededMemoryMb) -or ($cpus -gt 0 -and $cpus -lt $NeededCpus)
-  if ($tooSmall) {
-    $size = "{0:0} MB and {1} CPUs" -f $memoryMb, $cpus
+  $resizeArguments = @(Get-ResizeArguments $limits[0] $limits[1])
+  if ($resizeArguments) {
+    $size = "{0:0} MB and {1} CPUs" -f ([long]$limits[0] / 1MB), ([long]$limits[1] / 1e9)
     if (-not $Resize) {
       throw "The cluster has $size; AeroTrace needs $NeededMemoryMb MB and $NeededCpus CPUs. Run this script with -Resize."
     }
-    Write-Host "The cluster has $size. Enlarging it to $NeededMemoryMb MB and $NeededCpus CPUs."
-    Invoke-Tool 'docker' @('update', '--cpus', "$NeededCpus", '--memory', "${NeededMemoryMb}m",
-      '--memory-swap', "${NeededMemoryMb}m", $ClusterName)
+    Write-Host "The cluster has $size. Raising what is too low to $NeededMemoryMb MB and $NeededCpus CPUs."
+    Invoke-Tool 'docker' (@('update') + $resizeArguments + @($ClusterName))
   } else {
     Write-Host 'The cluster is large enough.'
   }
 
   if (-not $SkipBuild) {
     Write-Step 'Building the service images (the first build takes several minutes)'
-    Invoke-Tool 'docker' (@('compose', 'build') + $Services)
+    # The manifests and the loading below use these names. REGISTRY or TAG from .env or the shell
+    # would make Compose build others, and old images would be deployed without a word. A shell
+    # variable outranks .env; the previous values are put back afterwards.
+    $previousRegistry = $env:REGISTRY
+    $previousTag = $env:TAG
+    $env:REGISTRY = $ImageRegistry
+    $env:TAG = $ImageTag
+    try {
+      Invoke-Tool 'docker' (@('compose', 'build') + $Services)
+    } finally {
+      $env:REGISTRY = $previousRegistry
+      $env:TAG = $previousTag
+    }
   }
 
   Write-Step "Loading the images into '$ClusterName'"
   foreach ($service in $Services) {
     Write-Host "  $service"
-    Invoke-Tool 'minikube' @('-p', $ClusterName, 'image', 'load', "ghcr.io/rapter1990/aerotrace-${service}:latest")
+    Invoke-Tool 'minikube' @('-p', $ClusterName, 'image', 'load', "$ImageRegistry/aerotrace-${service}:$ImageTag")
   }
   # Copied from Docker too: the cluster itself often cannot reach a registry.
   foreach ($image in $InfraImages) {
@@ -131,7 +154,8 @@ try {
   Invoke-Kubectl -n $Namespace delete job kafka-init --ignore-not-found
   Invoke-Kubectl apply -k k8s/base
   # The image tag stays "latest", so running Deployments must be restarted to use a new image.
-  if ($running -and -not $SkipBuild) {
+  # Also with -SkipBuild: the images may have been built by hand.
+  if ($running) {
     # One at a time: a rolling restart starts the new pod before it stops the old one, and all
     # services doing that at once need more memory and CPU than the cluster has.
     Write-Step 'Restarting the services one at a time, so that they use the new images'

@@ -48,7 +48,7 @@ powershell -ExecutionPolicy Bypass -File k8s/deploy.ps1 -Resize
 minikube dashboard
 ```
 
-`deploy.ps1` does steps 2 to 4 below and waits until everything is ready. Run it again to deploy a code change. `-SkipBuild` uses the images already built, and `-ClusterName <profile>` deploys to another profile. `-Resize` is only needed once: it enlarges a cluster that is too small with `docker update`, which keeps what is in it. The rest of this page explains each step and how to run it by hand.
+`deploy.ps1` does steps 2 to 4 below and waits until everything is ready. Run it again to deploy a code change. `-SkipBuild` uses the images already built (running services are still restarted, one at a time, so that images you built yourself are used), and `-ClusterName <profile>` deploys to another profile. The script always builds and loads `ghcr.io/rapter1990/aerotrace-*:latest`, whatever `REGISTRY` and `TAG` say. `-Resize` is only needed once: it raises the limit that is too low (memory, CPUs or both) with `docker update`, which keeps what is in the cluster. The rest of this page explains each step and how to run it by hand.
 
 ## 1. Start the cluster
 

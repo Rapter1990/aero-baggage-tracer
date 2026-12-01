@@ -40,7 +40,7 @@ The first time, with `-Resize`:
 powershell -ExecutionPolicy Bypass -File k8s/deploy.ps1 -Resize
 ```
 
-A cluster keeps the size it was created with. If it is smaller than 6 GB and 6 CPUs, the script enlarges it in place with `docker update`; what is in the cluster is kept, and the new size survives `minikube stop` and `minikube start`. Without `-Resize` the script stops and says so:
+A cluster keeps the size it was created with. If it has less than 6 GB or 6 CPUs, the script raises what is too low, in place, with `docker update`, and leaves the other limit alone; what is in the cluster is kept, and the new size survives `minikube stop` and `minikube start`. Without `-Resize` the script stops and says so:
 
 ```text
 ==> Checking the tools and the cluster
@@ -52,7 +52,7 @@ With it, the script goes through these stages:
 
 ```text
 ==> Checking the tools and the cluster
-The cluster has 4000 MB and 2 CPUs. Enlarging it to 6144 MB and 6 CPUs.
+The cluster has 4000 MB and 2 CPUs. Raising what is too low to 6144 MB and 6 CPUs.
 ==> Building the service images (the first build takes several minutes)
 ==> Loading the images into 'minikube'
 ==> Namespace and Secret
