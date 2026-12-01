@@ -1,0 +1,60 @@
+# Two replicas. A rolling update adds a new pod and waits for it to be ready before it removes an
+# old one. Both may run the outbox relay: a PostgreSQL advisory lock lets one publish at a time.
+apiVersion: v1
+kind: Service
+metadata:
+  name: journey-service
+spec:
+  selector:
+    app: journey-service
+  ports:
+    - {name: http, port: 1113, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: journey-service
+  labels: {aerotrace.com/tier: app}
+spec:
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  # A new pod must stay ready this long before the next old one is removed.
+  minReadySeconds: 10
+  selector:
+    matchLabels: {app: journey-service}
+  template:
+    metadata:
+      labels: {app: journey-service}
+    spec:
+      containers:
+        - name: app
+          image: ghcr.io/rapter1990/aerotrace-journey-service:latest
+          ports:
+            - {name: http, containerPort: 1113}
+          envFrom:
+            - configMapRef: {name: aerotrace-common}
+          env:
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef: {name: aerotrace-secrets, key: POSTGRES_USER}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: aerotrace-secrets, key: POSTGRES_PASSWORD}
+            - {name: JOURNEY_LIQUIBASE_CONTEXTS, value: "expand,contract"}
+            - name: SEARCH_EXPORT_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef: {name: aerotrace-secrets, key: SEARCH_EXPORT_SERVICE_TOKEN}
+---
+# A node drain may not take both replicas at once.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: journey-service
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels: {app: journey-service}

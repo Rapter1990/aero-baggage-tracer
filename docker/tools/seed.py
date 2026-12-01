@@ -40,7 +40,6 @@ def leg_ids(bag_tag):
 def main():
     print("Waiting for every service in Eureka ...")
     wait_for_eureka()
-    print("  ok: every expected service is UP in Eureka")
 
     agent = token("dummy.agent")
     admin = token("dummy.admin")

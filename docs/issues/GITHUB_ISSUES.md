@@ -411,8 +411,8 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - Document port-forwarding, discovery and gateway routing in Minikube.
 
 **Acceptance criteria**
-- [ ] AT-22; rolling update with zero lost committed events.
-- [ ] `kubectl apply` / `helm install` documented end-to-end.
+- [x] AT-22; rolling update with zero lost committed events (`k8s/tools/at22.py` on Minikube).
+- [x] `kubectl apply` / `helm install` documented end-to-end (`k8s/README.md`, Kustomize; ADR 0008).
 
 ---
 

@@ -1,0 +1,48 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: recovery-service
+spec:
+  selector:
+    app: recovery-service
+  ports:
+    - {name: http, port: 1115, targetPort: http}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: recovery-service
+  labels: {aerotrace.com/tier: app}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: recovery-service}
+  template:
+    metadata:
+      labels: {app: recovery-service}
+    spec:
+      containers:
+        - name: app
+          image: ghcr.io/rapter1990/aerotrace-recovery-service:latest
+          ports:
+            - {name: http, containerPort: 1115}
+          envFrom:
+            - configMapRef: {name: aerotrace-common}
+          env:
+            - name: DB_USER
+              valueFrom:
+                secretKeyRef: {name: aerotrace-secrets, key: POSTGRES_USER}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: aerotrace-secrets, key: POSTGRES_PASSWORD}
+            - {name: REDIS_HOST, value: redis}
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: aerotrace-secrets, key: REDIS_PASSWORD}
+            - {name: CAPACITY_SERVICE_URL, value: "http://capacity-service:1116"}
+            - name: CAPACITY_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef: {name: aerotrace-secrets, key: CAPACITY_SERVICE_TOKEN}
+            - name: SEARCH_EXPORT_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef: {name: aerotrace-secrets, key: SEARCH_EXPORT_SERVICE_TOKEN}

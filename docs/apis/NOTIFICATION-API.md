@@ -322,4 +322,4 @@ Variables: `notificationUrl` (`http://localhost:1118`), `notificationAgentUserna
 | Mark as read, ADMIN access | Not offered |
 | Retention | 90 days, purged by a scheduled job (see above) |
 | Delivery | A mock provider that can be told to fail; no real channel. At least once. A shutdown stops claiming and gives the attempt of an interrupted send back, so a deploy does not use up a notification's last attempt |
-| Gateway | The route `/api/v1/notifications/**` and its docs route are in the gateway; the Kubernetes manifests come with #18 |
+| Gateway | The route `/api/v1/notifications/**` and its docs route are in the gateway; the Minikube manifests are in `k8s/` (route entry in the `api-gateway-routing` ConfigMap) |

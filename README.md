@@ -9,6 +9,7 @@ Java 25 / Spring Boot microservices for tracing airport baggage.
 | [Agents](#agents) | Claude Code subagents and skills |
 | [Local configuration](#local-configuration-env) | The `.env` file and all variables |
 | [Docker Compose](#running-the-stack-with-docker-compose) | Start the stack, dev accounts |
+| [Minikube](k8s/README.md) | Kubernetes manifests: deploy, secrets, port-forwarding, rolling update (AT-22) |
 | [API and flows](#api-requests-and-flows) | API documents and service addresses |
 | [Response format](#api-response-format) | Success and error envelopes |
 | [Rate limits](#rate-limits-and-lockout-of-the-authentication-endpoints) | Gateway limits and login lockout |

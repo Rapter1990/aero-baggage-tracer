@@ -235,7 +235,13 @@ def journey(access_token, bag_tag):
 
 
 def wait_for_eureka(seconds=300):
-    """Waits until every expected application has an UP instance in the registry."""
+    """Waits until every expected application has an UP instance in the registry.
+
+    EUREKA_SERVER_URL=none skips it: Minikube has no Eureka (k8s/README.md).
+    """
+    if EUREKA == "none":
+        print("  skipped: no Eureka (EUREKA_SERVER_URL=none)")
+        return
     credentials = f"{EUREKA_USER}:{EUREKA_PASSWORD}"
     headers = {"Authorization": "Basic " + base64.b64encode(credentials.encode()).decode()}
     deadline = time.monotonic() + seconds
@@ -256,6 +262,7 @@ def wait_for_eureka(seconds=300):
                     up.add(app["name"])
         missing = EXPECTED_IN_EUREKA - up
         if not missing:
+            print("  ok: every expected service is UP in Eureka")
             return
         if time.monotonic() > deadline:
             raise Failure(f"not UP in Eureka ({answer}): {', '.join(sorted(missing))}")

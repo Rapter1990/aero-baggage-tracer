@@ -45,7 +45,7 @@ Kafka gives at-least-once delivery between a producer, a broker and a consumer. 
 
 ### Topics
 
-12. Topics are created by the `kafka-init` job in Compose with these settings (the Kubernetes provisioning arrives with #18):
+12. Topics are created by the `kafka-init` job in Compose with these settings (on Minikube the `kafka-init` Job in `k8s/base/kafka-init.yaml` uses the same ones; keep both in step):
 
 | Topic | Key | Partitions | Cleanup | Retention |
 |-------|-----|-----------:|---------|-----------|

@@ -42,7 +42,7 @@ Sources of truth: [BUSINESS_RULES.md](BUSINESS_RULES.md) and [ACCEPTANCE_TESTS.m
 | AT-19 | #12 | capacity side: `RedisOfflineTest` (the service has no Redis; an unreachable Redis cannot change the 50-for-10 result); recovery side (no duplicate case with Redis down): `RedisDownTest` |
 | AT-20 | #19 | |
 | AT-21 | #19 | |
-| AT-22 | #11, #18 | application level: `ApplicationRestartTest` (a second instance on the same database finds the committed case, history and events). The Minikube pod restart is #18 |
+| AT-22 | #11, #18 | application level: `ApplicationRestartTest` (a second instance on the same database finds the committed case, history and events). On Minikube (#18): `k8s/tools/at22.py`, run by hand against a deployed cluster (not part of `mvn verify`). With Kafka stopped it SIGKILLs the recovery-service while the case's events are unpublished, compares the case, history and outbox rows before and after, retries the move, and checks that every event reaches Kafka; then it sends scans while journey-service (2 replicas) rolls over and has a replica killed, and checks each accepted scan once in the audit and in Kafka |
 | AT-23 | #20 | |
 | AT-24 | #20 | |
 

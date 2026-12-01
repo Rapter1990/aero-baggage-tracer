@@ -1,0 +1,65 @@
+# Strategic merge patch applied to every Deployment labelled aerotrace.com/tier=app. The container
+# of each is named "app" and its port "http".
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ignored-by-the-patch-target
+spec:
+  revisionHistoryLimit: 3
+  template:
+    spec:
+      # Without this, Kubernetes injects variables such as REDIS_PORT=tcp://... for every Service,
+      # which overrides the settings of the same name.
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      # preStop (10 s) plus the application's graceful shutdown must fit in here.
+      terminationGracePeriodSeconds: 75
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          # The images are built on the host and loaded into Minikube: never pull them.
+          imagePullPolicy: Never
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 320Mi
+            limits:
+              cpu: "2"
+              memory: 640Mi
+          # Up to 10 minutes to start (everything starts at once on a small node); the other two
+          # probes only begin once this one has passed.
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 120
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          lifecycle:
+            # A terminating pod leaves the Service endpoints while this runs, so it stops getting
+            # new requests before the application begins to shut down.
+            preStop:
+              exec:
+                command: ["sleep", "10"]

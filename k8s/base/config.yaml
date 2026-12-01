@@ -1,0 +1,36 @@
+# Non-secret settings. Passwords and tokens come from the Secret "aerotrace-secrets".
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: aerotrace-common
+data:
+  # Kubernetes Services and DNS are the discovery in Minikube (ADR 0008): no Eureka. The URL is
+  # never called; it only keeps the default, which needs EUREKA_PASSWORD, from being resolved.
+  EUREKA_CLIENT_ENABLED: "false"
+  EUREKA_URL: http://eureka-disabled.invalid/eureka/
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: aerotrace
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  # The observability stack is not deployed to Minikube, so nothing would receive the exports.
+  MANAGEMENT_TRACING_EXPORT_ENABLED: "false"
+  MANAGEMENT_LOGGING_EXPORT_ENABLED: "false"
+  MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "false"
+  JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=50 -XX:+ExitOnOutOfMemoryError
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-gateway-routing
+data:
+  # The gateway routes stay lb://<service>. With Eureka off, these entries tell the load balancer
+  # that each name is the Kubernetes Service of the same name, which balances over ready pods.
+  SPRING_APPLICATION_JSON: |
+    {"spring": {"cloud": {"discovery": {"client": {"simple": {"instances": {
+      "identity-service": [{"uri": "http://identity-service:1112"}],
+      "journey-service": [{"uri": "http://journey-service:1113"}],
+      "recovery-service": [{"uri": "http://recovery-service:1115"}],
+      "capacity-service": [{"uri": "http://capacity-service:1116"}],
+      "search-service": [{"uri": "http://search-service:1117"}],
+      "notification-service": [{"uri": "http://notification-service:1118"}]
+    }}}}}}}

@@ -1,0 +1,56 @@
+# Creates the topics with the settings of the kafka-init service of docker-compose.yml (ADR 0006).
+# Keep the two lists the same. Safe to run again (--if-not-exists).
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: kafka-init
+spec:
+  backoffLimit: 10
+  template:
+    metadata:
+      labels:
+        app: kafka-init
+    spec:
+      restartPolicy: OnFailure
+      enableServiceLinks: false
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: kafka-init
+          image: apache/kafka:latest
+          imagePullPolicy: IfNotPresent
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {cpu: "1", memory: 512Mi}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -e
+              T=/opt/kafka/bin/kafka-topics.sh
+              B=kafka:9092
+              until $T --bootstrap-server $B --list > /dev/null 2>&1; do echo waiting for kafka; sleep 5; done
+              create() {
+                $T --bootstrap-server $B --create --if-not-exists --topic "$1" --partitions "$2" \
+                  --replication-factor 1 --config "cleanup.policy=$3" --config "retention.ms=$4"
+              }
+              create baggage.scan.received.v1 6 delete 604800000
+              create baggage.scan.anomaly.v1 6 delete 604800000
+              create recovery.case.changed.v1 6 delete 604800000
+              create recovery.capacity.changed.v1 6 delete 604800000
+              create baggage.bag.registered.v1 6 delete 604800000
+              create baggage.dead-letter.v1 3 delete 2592000000
+              # Replayed from offset 0 by the search rebuild (ADR 0004). A value with a comma needs
+              # the bracket form, so it is set after the topic exists.
+              $T --bootstrap-server $B --create --if-not-exists --topic baggage.risk.changed.v1 \
+                --partitions 6 --replication-factor 1
+              /opt/kafka/bin/kafka-configs.sh --bootstrap-server $B --alter --entity-type topics \
+                --entity-name baggage.risk.changed.v1 \
+                --add-config 'cleanup.policy=[compact,delete],retention.ms=7776000000'
