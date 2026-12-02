@@ -54,8 +54,11 @@ class ScanSourceMigrationTest extends AbstractTestContainerConfiguration {
   private static final int V1_CHANGESETS = 4;
   private static final int V2_CHANGESETS = 5;
 
-  /** The changesets that run by default (001 to 008); 009 is sample data for the "dev" context. */
-  private static final int ALL_CHANGESETS = 8;
+  /**
+   * The changesets that run by default (001 to 008 and 010, the nullable trace_context column of
+   * issue #19); 009 is sample data for the "dev" context.
+   */
+  private static final int ALL_CHANGESETS = 9;
 
   /** The default of the service: the additive steps and the steps that make a change mandatory. */
   private static final String DEFAULT_CONTEXTS = "expand,contract";
@@ -223,6 +226,13 @@ class ScanSourceMigrationTest extends AbstractTestContainerConfiguration {
     preload();
     Map<String, Snapshot> before = snapshot();
     migrate(Integer.MAX_VALUE);
+
+    rollback(1); // 010: the trace_context column of the outbox (issue #19)
+    assertThat(
+            count(
+                "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'journey'"
+                    + " AND table_name = 'outbox_event' AND column_name = 'trace_context'"))
+        .isZero();
 
     rollback(1); // the validation of the CHECK: nothing to undo, the constraint stays
     assertThat(count(constraint("ck_scan_audit_scan_source"))).isEqualTo(1);
@@ -505,7 +515,7 @@ class ScanSourceMigrationTest extends AbstractTestContainerConfiguration {
         + "'";
   }
 
-  /** Row count and a checksum of every column except the new one, per table. */
+  /** Row count and a checksum of every column except the added ones, per table. */
   private Map<String, Snapshot> snapshot() {
     Map<String, Snapshot> result = new LinkedHashMap<>();
     for (String table : TABLES) {
@@ -514,7 +524,7 @@ class ScanSourceMigrationTest extends AbstractTestContainerConfiguration {
       // the transaction id that last wrote each row (xmin) is part of its checksum.
       String touched = "scan_audit".equals(table) ? "" : " || '#' || t.xmin::text";
       String sql =
-          "SELECT count(*), coalesce(md5(string_agg((to_jsonb(t) - 'scan_source')::text"
+          "SELECT count(*), coalesce(md5(string_agg((to_jsonb(t) - 'scan_source' - 'trace_context')::text"
               + touched
               + ", '|' "
               + "ORDER BY "

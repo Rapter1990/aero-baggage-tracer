@@ -408,11 +408,11 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - Micrometer metrics: `scan_ingest_total, scan_duplicates_total, baggage_risk_high, recovery_resolution_seconds, capacity_reservation_conflicts_total, stream_lag_seconds, outbox_pending_count`.
 - Grafana dashboard (scan throughput, high-risk bags, case states, P95 latency, error rate, Kafka lag, JVM).
 - Structured JSON logs → Loki with `traceId, spanId, correlationId, service, eventId` (no PII). Done: with `LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash` (set for every service in `docker-compose.yml`) each console line is one JSON object with those five fields (`StructuredLogTest`); the event handlers put `eventId` into the logging context (`CorrelationScope.of(correlationId, eventId)`). Text stays the default outside Compose. Still open: a check on the running stack that the lines reach Loki with the fields (AT-21).
-- OpenTelemetry tracing across gateway → services → Kafka producers/consumers → Tempo; Grafana log↔trace links.
+- OpenTelemetry tracing across gateway → services → Kafka producers/consumers → Tempo; Grafana log↔trace links. Done for the journey-service → Kafka → search-service path: the outbox keeps the request's `traceparent` (`outbox_event.trace_context`, changeset 010), the relay publishes as a child of it, and the search-service starts a span per indexed event (Spring Kafka does not observe batch listeners). Open: the same for the recovery-, capacity- and notification-service outboxes, and a consumer span for the Kafka Streams topology.
 - Alerts: high-risk surge, outbox backlog, prolonged stream lag, reservation conflicts. Rules `HighRiskSurge`, `OutboxBacklog`, `StreamLagProlonged` and `ReservationConflicts` are in `observability/prometheus-rules.yml` and tested with promtool (`OperationalAlertRulesTest`); the Prometheus names of the metrics are `baggage_risk_high`, `journey_outbox_pending_events` / `outbox_pending_count`, `stream_lag_seconds` and `capacity_reservation_conflicts_total`.
 
 **Acceptance criteria**
-- [ ] AT-20, AT-21.
+- [x] AT-20, AT-21 on the running stack (`python docker/tools/trace_check.py`) and in tests (see TRACEABILITY.md). Traces of the other outboxes are still separate (see scope).
 - [ ] Dashboard JSON + alert rules committed.
 
 ---

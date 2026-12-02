@@ -14,13 +14,18 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 /**
  * Registration: a bag is registered with its itinerary and its journey can be read; a bag tag is
  * unique (409 BAG_TAG_DUPLICATE, also under concurrent registration); IATA codes, leg chronology
  * and the minimum connection time are enforced.
  */
+@ExtendWith(OutputCaptureExtension.class)
 class RegistrationAcceptanceTest extends AbstractApiTest {
 
   @Test
@@ -44,6 +49,18 @@ class RegistrationAcceptanceTest extends AbstractApiTest {
         .andExpect(jsonPath("$.data.latestState").doesNotExist())
         .andExpect(jsonPath("$.data.itinerary.length()").value(2))
         .andExpect(jsonPath("$.data.history.length()").value(0));
+  }
+
+  @Test
+  @DisplayName("AT-21 a registration writes an INFO line without the bag tag or the passenger")
+  void aRegistrationIsLoggedWithoutPersonalData(CapturedOutput output) throws Exception {
+    String passenger = newPassengerRef();
+    String bagTag = newBagTag();
+
+    registerBag(registration(bagTag, passenger), as(Role.AGENT)).andExpect(status().isCreated());
+
+    assertThat(output.getAll()).contains("Registered a bag with 2 legs");
+    assertThat(output.getAll()).doesNotContain(bagTag).doesNotContain(passenger);
   }
 
   @Test

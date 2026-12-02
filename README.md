@@ -202,10 +202,15 @@ python docker/tools/seed.py
 python docker/tools/demo.py
 ```
 
+```bash
+python docker/tools/trace_check.py
+```
+
 | Command | What it does |
 |---|---|
 | `seed` | Waits for the services in Eureka and for the gateway to route to them. Registers bag `9900000001` (IST-FRA-LHR, passenger `dummy.passenger`) and gives each of its legs 5 recovery slots, through the APIs. A second run adds nothing |
 | `demo` | Registers a new bag, sends a scan twice with one `Idempotency-Key` (the second is `duplicate: true`, one change, one audit row), then a scan 30 minutes old (kept in the audit, flagged late, journey unchanged). Exits non-zero if any check fails. Repeatable |
+| `trace_check` | AT-20 and AT-21. Registers a bag, then reads Tempo and Loki through Grafana (`GRAFANA_URL`, `GRAFANA_ADMIN_USER`, `GRAFANA_ADMIN_PASSWORD`; the Compose defaults) and checks that one trace holds the gateway, the journey-service, the relay's Kafka send and the search-service consumer, and that the registration log line is in Loki with that trace's id. Exits non-zero if a check fails |
 
 Both need the dev accounts below (`LIQUIBASE_CONTEXTS=dev`, the Compose default). They call the published ports (8080, 1113, 8761) and use the dev-only defaults of `docker-compose.yml`. They do not read `.env`: if you override `SEARCH_EXPORT_SERVICE_TOKEN`, `EUREKA_USER` or `EUREKA_PASSWORD`, set the same variable in your shell. The dev accounts' password is not a setting of the stack: it comes from the sample data. `DEV_ACCOUNT_PASSWORD` only tells the scripts which password to send, for accounts whose password you have changed. The scripts are in [docker/tools](docker/tools). For late, duplicate and out-of-order input to the Kafka consumers only, see [kafka/replay](kafka/replay/README.md).
 

@@ -23,6 +23,7 @@ import com.aerotrace.journey.model.entity.ItineraryEntity;
 import com.aerotrace.journey.model.entity.ItineraryLegEntity;
 import com.aerotrace.journey.model.entity.OutboxEventEntity;
 import com.aerotrace.journey.model.entity.ScanAuditEntity;
+import com.aerotrace.journey.outbox.TraceContextCarrier;
 import com.aerotrace.journey.repository.BaggageRepository;
 import com.aerotrace.journey.repository.ItineraryRepository;
 import com.aerotrace.journey.repository.OutboxEventRepository;
@@ -35,6 +36,8 @@ import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
@@ -51,12 +54,15 @@ public class BaggageService {
 
   private static final Set<Role> STAFF = EnumSet.of(Role.AGENT, Role.DISPATCHER, Role.ADMIN);
 
+  private static final Logger LOG = LoggerFactory.getLogger(BaggageService.class);
+
   private final BaggageRepository baggage;
   private final ItineraryRepository itineraries;
   private final ScanAuditRepository scans;
   private final ItineraryValidator validator;
   private final OutboxEventRepository outbox;
   private final Clock clock;
+  private final TraceContextCarrier trace;
 
   public BaggageService(
       BaggageRepository baggage,
@@ -64,13 +70,15 @@ public class BaggageService {
       ScanAuditRepository scans,
       ItineraryValidator validator,
       OutboxEventRepository outbox,
-      Clock clock) {
+      Clock clock,
+      TraceContextCarrier trace) {
     this.baggage = baggage;
     this.itineraries = itineraries;
     this.scans = scans;
     this.validator = validator;
     this.outbox = outbox;
     this.clock = clock;
+    this.trace = trace;
   }
 
   /** Registers a bag with its itinerary snapshot; a bag tag can be registered only once. */
@@ -93,6 +101,8 @@ public class BaggageService {
     ItineraryEntity itinerary =
         itineraries.save(new ItineraryEntity(bag.getId(), toLegs(request.legs())));
     queueRegistered(bag, itinerary.getLegs());
+    // No bag tag or passenger here: the line carries the trace id, and that is how it is found.
+    LOG.info("Registered a bag with {} legs", itinerary.getLegs().size());
     return new RegisteredBagResponse(
         bag.getBagTag(),
         bag.getRegisteredAt(),
@@ -154,7 +164,8 @@ public class BaggageService {
             Topics.BAG_REGISTERED,
             bag.getBagTag(),
             EventJson.write(envelope),
-            bag.getRegisteredAt()));
+            bag.getRegisteredAt(),
+            trace.capture()));
   }
 
   private static boolean mayView(BaggageEntity bag) {

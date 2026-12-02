@@ -18,6 +18,7 @@ import com.aerotrace.journey.model.entity.ItineraryEntity;
 import com.aerotrace.journey.model.entity.ItineraryLegEntity;
 import com.aerotrace.journey.model.entity.OutboxEventEntity;
 import com.aerotrace.journey.model.entity.ScanAuditEntity;
+import com.aerotrace.journey.outbox.TraceContextCarrier;
 import com.aerotrace.journey.repository.BaggageRepository;
 import com.aerotrace.journey.repository.ItineraryRepository;
 import com.aerotrace.journey.repository.OutboxEventRepository;
@@ -55,6 +56,7 @@ public class ScanIngestionService {
   private final JourneyProperties properties;
   private final Clock clock;
   private final MeterRegistry meters;
+  private final TraceContextCarrier trace;
 
   public ScanIngestionService(
       ScanHandlerFactory handlers,
@@ -65,7 +67,8 @@ public class ScanIngestionService {
       OutboxEventRepository outbox,
       JourneyProperties properties,
       Clock clock,
-      MeterRegistry meters) {
+      MeterRegistry meters,
+      TraceContextCarrier trace) {
     this.handlers = handlers;
     this.baggage = baggage;
     this.itineraries = itineraries;
@@ -75,6 +78,7 @@ public class ScanIngestionService {
     this.properties = properties;
     this.clock = clock;
     this.meters = meters;
+    this.trace = trace;
   }
 
   @Transactional
@@ -164,7 +168,11 @@ public class ScanIngestionService {
             clock);
     outbox.save(
         new OutboxEventEntity(
-            Topics.SCAN_RECEIVED, scan.getBagTag(), EventJson.write(envelope), now));
+            Topics.SCAN_RECEIVED,
+            scan.getBagTag(),
+            EventJson.write(envelope),
+            now,
+            trace.capture()));
   }
 
   /**
