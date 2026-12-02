@@ -98,7 +98,7 @@ public class RiskEventHandler {
       throw new PoisonEventException("occurredAt is in the future");
     }
     // The case events written while handling it carry the risk event's correlation id.
-    try (CorrelationScope ignored = CorrelationScope.of(event.correlationId())) {
+    try (CorrelationScope ignored = CorrelationScope.of(event.correlationId(), event.eventId())) {
       Outcome outcome = transaction.execute(status -> process(event));
       meters.counter("recovery.risk.events", "outcome", outcome.name()).increment();
       return outcome;

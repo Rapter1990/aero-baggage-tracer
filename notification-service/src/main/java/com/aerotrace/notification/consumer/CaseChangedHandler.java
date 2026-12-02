@@ -57,7 +57,7 @@ public class CaseChangedHandler {
    */
   public Outcome handle(String json) {
     EventEnvelope<CaseChangedPayload> event = EventReader.read(json);
-    try (CorrelationScope ignored = CorrelationScope.of(event.correlationId())) {
+    try (CorrelationScope ignored = CorrelationScope.of(event.correlationId(), event.eventId())) {
       return process(event);
     }
   }

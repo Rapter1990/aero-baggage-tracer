@@ -62,7 +62,7 @@ public class CapacityEventHandler {
       throw new PoisonEventException("occurredAt is in the future");
     }
     // Its log lines join the trace of the change that caused the event.
-    try (CorrelationScope ignored = CorrelationScope.of(event.correlationId())) {
+    try (CorrelationScope ignored = CorrelationScope.of(event.correlationId(), event.eventId())) {
       Outcome outcome = transaction.execute(status -> process(event));
       meters.counter("recovery.capacity.events", "outcome", outcome.name()).increment();
       return outcome;

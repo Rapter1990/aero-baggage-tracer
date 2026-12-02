@@ -106,7 +106,8 @@ public class EventIndexer {
     for (int i = 0; i < events.size(); i++) {
       Read<T> read = events.get(i);
       ItemResult result = results.get(i);
-      try (CorrelationScope ignored = CorrelationScope.of(read.event().correlationId())) {
+      try (CorrelationScope ignored =
+          CorrelationScope.of(read.event().correlationId(), read.event().eventId())) {
         if (result.rejected()) {
           // Refused for good (for example by the strict mapping): retrying cannot help.
           deadLetters.publish(read.record(), "refused by the index: " + result.rejection());
