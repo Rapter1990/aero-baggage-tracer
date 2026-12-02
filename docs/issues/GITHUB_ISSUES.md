@@ -409,7 +409,7 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - Grafana dashboard (scan throughput, high-risk bags, case states, P95 latency, error rate, Kafka lag, JVM).
 - Structured JSON logs → Loki with `traceId, spanId, correlationId, service, eventId` (no PII).
 - OpenTelemetry tracing across gateway → services → Kafka producers/consumers → Tempo; Grafana log↔trace links.
-- Alerts: high-risk surge, outbox backlog, prolonged stream lag, reservation conflicts.
+- Alerts: high-risk surge, outbox backlog, prolonged stream lag, reservation conflicts. Rules `HighRiskSurge`, `OutboxBacklog`, `StreamLagProlonged` and `ReservationConflicts` are in `observability/prometheus-rules.yml` and tested with promtool (`OperationalAlertRulesTest`); the Prometheus names of the metrics are `baggage_risk_high`, `journey_outbox_pending_events` / `outbox_pending_count`, `stream_lag_seconds` and `capacity_reservation_conflicts_total`.
 
 **Acceptance criteria**
 - [ ] AT-20, AT-21.
