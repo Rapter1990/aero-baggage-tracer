@@ -202,6 +202,11 @@ management:
   tracing:
     sampling:
       probability: ${TRACING_SAMPLING_PROBABILITY:1.0}
+    propagation:
+      # The gateway faces the clients: it ignores a traceparent/tracestate they send, so a caller
+      # can neither pick the trace id nor force sampling. Calls it makes downstream still carry its
+      # own trace context (produce is unchanged).
+      consume: []
   opentelemetry:
     tracing:
       export:

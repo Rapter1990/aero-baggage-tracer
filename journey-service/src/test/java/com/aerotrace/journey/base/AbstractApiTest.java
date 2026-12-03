@@ -36,6 +36,11 @@ import tools.jackson.databind.ObjectMapper;
 @AutoConfigureMockMvc
 public abstract class AbstractApiTest extends AbstractTestContainerConfiguration {
 
+  /** A relay built by hand in a test does not trace: no-op tracer and propagator. */
+  protected static final com.aerotrace.journey.outbox.TraceContextCarrier NO_TRACE =
+      new com.aerotrace.journey.outbox.TraceContextCarrier(
+          io.micrometer.tracing.Tracer.NOOP, io.micrometer.tracing.propagation.Propagator.NOOP);
+
   protected static final String ISTANBUL = "IST";
   protected static final String FRANKFURT = "FRA";
   protected static final String LONDON = "LHR";

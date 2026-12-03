@@ -111,15 +111,20 @@ public class EventIndexer {
     for (int i = 0; i < events.size(); i++) {
       Read<T> read = events.get(i);
       ItemResult result = results.get(i);
+      // The span covers the event's settlement after the bulk write (the write is one call for
+      // the whole batch); a refused event marks it as an error.
       Span span = trace.start(read.record(), "index " + read.record().topic());
       try (Tracer.SpanInScope inTrace = trace.inScope(span);
           CorrelationScope ignored =
               CorrelationScope.of(read.event().correlationId(), read.event().eventId())) {
         if (result.rejected()) {
           // Refused for good (for example by the strict mapping): retrying cannot help.
+          span.tag("index.outcome", "dead-lettered");
+          span.error(new IllegalStateException("refused by the index: " + result.rejection()));
           deadLetters.publish(read.record(), "refused by the index: " + result.rejection());
           metrics.count(read.record().topic(), Outcome.FAILED);
         } else {
+          span.tag("index.outcome", result.outcome().tag());
           metrics.count(read.record().topic(), result.outcome());
           metrics.acknowledged(read.event().publishedAt());
           LOG.debug(

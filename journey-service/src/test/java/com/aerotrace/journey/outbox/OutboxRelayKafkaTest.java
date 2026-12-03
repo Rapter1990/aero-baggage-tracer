@@ -162,6 +162,7 @@ class OutboxRelayKafkaTest extends AbstractApiTest {
 
     List<ConsumerRecord<String, String>> records = consumeFor(Set.of(bagTag), 1);
     assertThat(records).hasSize(1);
+    assertThat(records.get(0).headers().lastHeader("traceparent")).isNotNull();
     String traceparent =
         new String(records.get(0).headers().lastHeader("traceparent").value(), UTF_8);
     // 00-<trace id>-<span id>-<flags>: the trace id is the request's, the span is a new one.
@@ -232,7 +233,14 @@ class OutboxRelayKafkaTest extends AbstractApiTest {
                     500)));
     OutboxRelay brokenRelay =
         new OutboxRelay(
-            outbox, unreachable, properties, clock, meters, observations, transactionManager);
+            outbox,
+            unreachable,
+            properties,
+            clock,
+            meters,
+            observations,
+            transactionManager,
+            NO_TRACE);
 
     assertThat(brokenRelay.publishPending()).isZero();
 

@@ -17,7 +17,6 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
@@ -47,19 +46,6 @@ public class OutboxRelay {
   private final TransactionTemplate transaction;
   private final TraceContextCarrier trace;
 
-  /** Without a trace carrier every event is published on the relay's own trace. */
-  public OutboxRelay(
-      OutboxEventRepository outbox,
-      KafkaTemplate<String, String> kafka,
-      JourneyProperties properties,
-      Clock clock,
-      MeterRegistry meters,
-      ObservationRegistry observations,
-      PlatformTransactionManager transactionManager) {
-    this(outbox, kafka, properties, clock, meters, observations, transactionManager, null);
-  }
-
-  @Autowired
   public OutboxRelay(
       OutboxEventRepository outbox,
       KafkaTemplate<String, String> kafka,
@@ -160,7 +146,7 @@ public class OutboxRelay {
 
   /** Sends one event; with a stored trace context the send continues the request's trace. */
   private void sendOne(OutboxEventEntity row) throws Exception {
-    Span span = trace == null ? null : trace.restore(row.getTraceContext(), "outbox publish");
+    Span span = startSpan(row);
     try (Tracer.SpanInScope ignored = span == null ? null : trace.inScope(span)) {
       kafka
           .send(row.getTopic(), row.getMessageKey(), row.getPayload())
@@ -174,6 +160,18 @@ public class OutboxRelay {
       if (span != null) {
         span.end();
       }
+    }
+  }
+
+  /** The span of the send; a trace problem must never keep an event from being published. */
+  private Span startSpan(OutboxEventEntity row) {
+    try {
+      return trace.restore(row.getTraceContext(), "outbox publish");
+    } catch (RuntimeException e) {
+      LOG.warn(
+          "The stored trace context of an outbox event could not be used: {}",
+          e.getClass().getSimpleName());
+      return null;
     }
   }
 
