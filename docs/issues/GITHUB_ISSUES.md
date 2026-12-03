@@ -413,7 +413,7 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 
 **Acceptance criteria**
 - [x] AT-20, AT-21 on the running stack (`python docker/tools/trace_check.py`) and in tests (see TRACEABILITY.md). Traces of the other outboxes are still separate (see scope).
-- [ ] Dashboard JSON + alert rules committed.
+- [x] Dashboard JSON + alert rules committed (`observability/grafana/dashboards/`: 9 dashboards; `observability/prometheus-rules.yml`: 5 alerts, promtool-tested).
 
 ---
 
