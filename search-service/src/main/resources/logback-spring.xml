@@ -6,8 +6,8 @@
   <!-- Console format. Text by default. With logging.structured.format.console=logstash (Compose sets
        LOGGING_STRUCTURED_FORMAT_CONSOLE) each line is one JSON object: message, level, logger, and
        the logging context (traceId, spanId, correlationId, eventId) plus the service name from
-       logging.structured.json.add.service. Only "logstash" is wired here; any other value falls back
-       to text. -->
+       logging.structured.json.add.service. Only "logstash" is wired here; other values are unsupported (no console output),
+       leave the property unset or use logstash. -->
   <springProperty scope="context" name="CONSOLE_FORMAT" source="logging.structured.format.console"
                   defaultValue="text"/>
 
