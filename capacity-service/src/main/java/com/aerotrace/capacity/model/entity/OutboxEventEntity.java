@@ -46,7 +46,13 @@ public class OutboxEventEntity {
   @Column(name = "parked_at")
   private Instant parkedAt;
 
-  public OutboxEventEntity(String topic, String messageKey, String payload, Instant createdAt) {
+  /** The W3C traceparent of the request that stored the event; null when there was none. */
+  @Column(name = "trace_context", updatable = false, length = 128)
+  private String traceContext;
+
+  public OutboxEventEntity(
+      String topic, String messageKey, String payload, Instant createdAt, String traceContext) {
+    this.traceContext = traceContext;
     this.topic = topic;
     this.messageKey = messageKey;
     this.payload = payload;

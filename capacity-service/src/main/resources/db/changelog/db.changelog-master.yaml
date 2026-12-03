@@ -11,3 +11,5 @@ databaseChangeLog:
       file: db/changelog/changes/005-confirmed-by.sql
   - include:
       file: db/changelog/changes/006-resource-id-uuid.sql
+  - include:
+      file: db/changelog/changes/007-outbox-trace-context.sql

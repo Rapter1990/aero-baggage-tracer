@@ -10,6 +10,9 @@ public final class MetricNames {
   /** Time from opening a case to resolving it; exported as recovery_resolution_seconds. */
   public static final String RECOVERY_RESOLUTION = "recovery.resolution";
 
+  /** Cases per state (label state); exported as recovery_cases. */
+  public static final String CASES = "recovery.cases";
+
   /** Events waiting to be published; exported as outbox_pending_count. */
   public static final String OUTBOX_PENDING = "outbox.pending.count";
 

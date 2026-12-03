@@ -130,6 +130,7 @@
         { "refId": "A", "expr": "max(process_cpu_usage{service_name=\"$service\"})", "legendFormat": "cpu" },
         { "refId": "B", "expr": "max(jvm_threads_live{service_name=\"$service\"})", "legendFormat": "threads" }
       ]
-    }
+    },
+    {"id": 7, "type": "timeseries", "title": "Recovery cases by state", "gridPos": {"h": 8, "w": 12, "x": 0, "y": 24}, "datasource": {"type": "prometheus", "uid": "prometheus"}, "fieldConfig": {"defaults": {"unit": "none", "min": 0}}, "targets": [{"refId": "A", "expr": "max by (state)(recovery_cases)", "legendFormat": "{{state}}"}]}
   ]
 }

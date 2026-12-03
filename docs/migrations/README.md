@@ -63,7 +63,7 @@ Every changeset carries a `--rollback`. Roll back with Liquibase against the ser
 
 | Change | Rollback | Data lost |
 |--------|----------|-----------|
-| `010` `trace_context` column | `DROP COLUMN` | the stored trace parents of events not yet published; those events are then published on the relay's own trace |
+| `010` `trace_context` column (journey; recovery `013` and capacity `007` likewise) | `DROP COLUMN` | the stored trace parents of events not yet published; those events are then published on the relay's own trace |
 | `007`/`008` `CHECK` | `DROP CONSTRAINT` (the validation has nothing to undo) | none |
 | V3 `SET NOT NULL` | `DROP NOT NULL` | none |
 | V2 `ADD COLUMN` + backfill | `DROP COLUMN` | the column's values. They were derived (`API` for every row up to now), but any value the new version wrote after the rollout point is gone. Restore from the backup if it matters. |
