@@ -13,6 +13,7 @@ import com.aerotrace.common.security.Role;
 import com.aerotrace.journey.base.AbstractApiTest;
 import com.aerotrace.journey.model.entity.OutboxEventEntity;
 import com.aerotrace.journey.repository.OutboxEventRepository;
+import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -24,6 +25,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -35,6 +37,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  * state while staying in the immutable history.
  */
 class ScanAcceptanceTest extends AbstractApiTest {
+
+  @Autowired private MeterRegistry meters;
 
   @Autowired private OutboxEventRepository outbox;
 
@@ -193,6 +197,21 @@ class ScanAcceptanceTest extends AbstractApiTest {
         .isEqualTo(1);
     assertThat(count("SELECT count(*) FROM journey.processed_event WHERE event_id = ?", key))
         .isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("a repeated Idempotency-Key counts as one duplicate, a new scan as none")
+  void aRepeatedKeyIsCountedAsADuplicate() throws Exception {
+    String bagTag = registeredBag(newPassengerRef());
+    String key = newKey();
+    Map<String, Object> body = barcodeScan(bagTag, "IST", "CHECK_IN", 1, minutesAgo(1));
+    double before = meters.counter("journey.scans.duplicates").count();
+
+    scan(body, key, as(SCANNER)).andExpect(status().isAccepted());
+    assertThat(meters.counter("journey.scans.duplicates").count()).isEqualTo(before);
+
+    scan(body, key, as(SCANNER)).andExpect(jsonPath("$.data.duplicate").value(true));
+    assertThat(meters.counter("journey.scans.duplicates").count()).isEqualTo(before + 1);
   }
 
   @Test

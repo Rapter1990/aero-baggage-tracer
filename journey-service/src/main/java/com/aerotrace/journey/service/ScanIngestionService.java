@@ -100,6 +100,11 @@ public class ScanIngestionService {
       return audit
           .findByEventId(idempotencyKey)
           .map(existing -> replay(existing, scan, request))
+          .map(
+              answer -> {
+                meters.counter(MetricNames.SCANS_DUPLICATES).increment();
+                return answer;
+              })
           .orElseThrow(
               () ->
                   new ApiException(ErrorCode.VERSION_CONFLICT, ApiMessages.IDEMPOTENCY_KEY_REUSED));
