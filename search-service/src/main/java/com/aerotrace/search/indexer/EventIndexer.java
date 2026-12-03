@@ -120,7 +120,7 @@ public class EventIndexer {
         if (result.rejected()) {
           // Refused for good (for example by the strict mapping): retrying cannot help.
           span.tag("index.outcome", "dead-lettered");
-          span.error(new IllegalStateException("refused by the index: " + result.rejection()));
+          span.error(new IllegalStateException("refused by the index"));
           deadLetters.publish(read.record(), "refused by the index: " + result.rejection());
           metrics.count(read.record().topic(), Outcome.FAILED);
         } else {
