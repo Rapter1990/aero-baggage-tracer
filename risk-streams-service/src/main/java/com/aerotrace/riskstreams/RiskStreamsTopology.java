@@ -59,11 +59,16 @@ public final class RiskStreamsTopology {
    */
   public static Topology build(
       RiskStreamsProperties props, Clock clock, RiskStreamsMetrics metrics) {
+    return build(props, clock, metrics, StreamTrace.NONE);
+  }
+
+  static Topology build(
+      RiskStreamsProperties props, Clock clock, RiskStreamsMetrics metrics, StreamTrace trace) {
     Topology topology = new Topology();
     topology.addSource(
         "scan-source", new StringDeserializer(), new StringDeserializer(), Topics.SCAN_RECEIVED);
     topology.addProcessor(
-        "risk-processor", () -> new ScanProcessor(props, clock, metrics), "scan-source");
+        "risk-processor", () -> new ScanProcessor(props, clock, metrics, trace), "scan-source");
 
     // Every store keeps its changelog (default <application.id>-<store>-changelog) so that state
     // survives a restart and a rebalance; this is what makes deduplication durable.
