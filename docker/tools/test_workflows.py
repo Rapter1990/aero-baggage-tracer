@@ -137,6 +137,8 @@ class WorkflowTest(unittest.TestCase):
     def test_the_sonar_password_and_token_are_made_per_run_and_masked(self):
         verify = self.jobs["verify"]
         self.assertIn("openssl rand", verify)
+        # SonarQube refuses a password without upper case, lower case, a digit and a special character.
+        self.assertIn('NEW_PASSWORD="Aa1!$(openssl rand', verify)
         self.assertEqual(verify.count("::add-mask::"), 2)
         self.assertNotRegex(verify, r"password=[A-Za-z0-9!]{8,}\"?\s")  # no literal password
         self.assertNotIn("-Dsonar.token", verify)  # the scanner reads SONAR_TOKEN from the environment
@@ -161,7 +163,10 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("GITHUB_STEP_SUMMARY", verify)
 
     def test_sonarqube_is_stopped_even_when_the_gate_fails(self):
-        self.assertRegex(self.jobs["verify"], r"if: always\(\)\s*\n\s+run: docker compose -f docker-compose-local.yml down -v")
+        self.assertRegex(self.jobs["verify"], r"if: always\(\)\s*\n\s+run: docker compose -f docker-compose-local.yml rm -sf sonarqube")
+
+    def test_the_workflow_never_wipes_compose_volumes(self):
+        self.assertNotIn("down -v", self.text)
 
     # ---- scans, tooling tests, image builds
 

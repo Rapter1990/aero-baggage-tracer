@@ -129,7 +129,8 @@ jobs:
       # password made for this run.
       - name: Change the SonarQube default admin password
         run: |
-          NEW_PASSWORD=$(openssl rand -hex 24)
+          # SonarQube's password policy wants upper and lower case, a digit and a special character.
+          NEW_PASSWORD="Aa1!$(openssl rand -hex 24)"
           echo "::add-mask::$NEW_PASSWORD"
 
           HTTP_STATUS=$(curl -s -o /tmp/sonar-password-response.json -w "%{http_code}" \
@@ -266,9 +267,11 @@ jobs:
             **/target/failsafe-reports/
             **/target/site/jacoco/
 
+      # Only the SonarQube container: never a full down that removes volumes, which would also take the dev data of
+      # this compose file on a machine that runs the workflow's steps by hand. The runner is discarded.
       - name: Stop SonarQube
         if: always()
-        run: docker compose -f docker-compose-local.yml down -v || true
+        run: docker compose -f docker-compose-local.yml rm -sf sonarqube || true
 
   scan:
     name: Dependency and secret scan

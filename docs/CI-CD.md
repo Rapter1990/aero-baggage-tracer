@@ -14,7 +14,7 @@ Workflow: [.github/workflows/ci-cd.yml](../.github/workflows/ci-cd.yml), one fil
 
 ## SonarQube
 
-It is not an external service. `verify` starts the `sonarqube` service of `docker-compose-local.yml` (SonarQube Community Build, `pull_policy: always`, profile `quality`) on the runner, replaces the default admin password with a random one made for the run, creates an analysis token, and passes it to the scanner as `SONAR_TOKEN` in the environment. Both are masked in the log. The runner is fresh each time, so the server starts empty, and the job ends with `down -v`, which also removes its volumes. The tests run before SonarQube starts and before the token exists, so no test can read it. Nothing is configured outside the job, so the gate cannot be skipped by a missing secret, and pull requests from forks run it too.
+It is not an external service. `verify` starts the `sonarqube` service of `docker-compose-local.yml` (SonarQube Community Build, `pull_policy: always`, profile `quality`) on the runner, replaces the default admin password with a random one made for the run, creates an analysis token, and passes it to the scanner as `SONAR_TOKEN` in the environment. Both are masked in the log. The runner is fresh each time, so the server starts empty; the job ends by removing only the `sonarqube` container (never `down -v`, which would also remove the dev data volumes of that compose file if the steps were run by hand), and the runner takes the volumes away. The tests run before SonarQube starts and before the token exists, so no test can read it. Nothing is configured outside the job, so the gate cannot be skipped by a missing secret, and pull requests from forks run it too.
 
 The same service is in `docker-compose.yml` (volumes `sonarqube-data`, `sonarqube-extensions`) and in `docker-compose-local.yml` (`sonarqube-local-data`, `sonarqube-local-extensions`). Both keep its data in volumes, so a local server remembers its analyses until `docker compose down -v`. It has a profile, so `docker compose up -d` does not start it (the standard stack and its readiness criteria are unchanged); start it by name:
 
@@ -89,3 +89,14 @@ Recorded from the security review; none of it can be set from the workflow files
 - Promote by digest and sign images (cosign): today `deploy` and `promote` use the tag, and the image pushed is rebuilt, not the one Trivy scanned in the `images` job.
 - Add a CODEOWNERS entry for `.github/` and `docker/tools/` so changes to the gate need review (a pull request runs its own copy of the workflow).
 - Use a Docker Hub access token for `DOCKER_PASSWORD` and a fine-grained token (contents: write on this repository only) for `AERO_BAGGAGE_TRACER_GITHUB_TOKEN`.
+
+## What was verified locally, and what was not
+
+Run on a developer machine before the first push (the workflow file itself has not run on GitHub yet):
+
+- `spotless:check` and a full `mvn verify`: all modules green.
+- The workflow's own SonarQube steps, executed one by one against a real `sonarqube:community` container from `docker-compose-local.yml`: password change, token, analysis, quality gate **passed** (88.8 % coverage); then a deliberately strict gate (coverage at least 95 %) **failed** and ended the Maven step with exit code 1, which is what leaves the release jobs skipped (AT-23, job-level half).
+- All ten images built and pushed to a local registry as two tags; `deploy.py deploy` pulled the new tag, waited for every container to be healthy, and the smoke test passed (gateway routing, a scan end to end, Grafana metrics).
+- `deploy.py deploy --drill`: the new tag was treated as failed, the previous tag was redeployed and its smoke test passed, exit code 1 (AT-24).
+
+Not verified: GitHub-hosted runner behaviour (memory for SonarQube plus the tests, Docker Hub login and push, the release-tag API call with `AERO_BAGGAGE_TRACER_GITHUB_TOKEN`, `promote`), and the Trivy and dependency-review actions. Those only show on a real run.

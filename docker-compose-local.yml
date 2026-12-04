@@ -330,7 +330,7 @@ services:
   # Not started with the stack: it has a profile, so only a command that names it starts it:
   #   docker compose -f docker-compose-local.yml up -d sonarqube      then http://localhost:9000 (first login admin / admin)
   # Its data and extensions are kept in volumes, so a local server remembers its analyses (`down -v`
-  # forgets them). CI runs on a fresh runner, replaces the admin password at once and removes the volumes.
+  # forgets them, and also the other volumes of this file). CI runs on a fresh runner and replaces the admin password at once.
   sonarqube:
     profiles: ["quality"]
     image: sonarqube:community
@@ -345,6 +345,12 @@ services:
     volumes:
       - sonarqube-local-data:/opt/sonarqube/data
       - sonarqube-local-extensions:/opt/sonarqube/extensions
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/api/system/status | grep -q '\"status\":\"UP\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 180s
     networks:
       - aerotrace
 

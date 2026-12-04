@@ -7,3 +7,5 @@ target/
 *.log
 .DS_Store
 __pycache__/
+.sonar/
+sonarqube-results/
