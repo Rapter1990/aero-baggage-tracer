@@ -122,8 +122,8 @@ jobs:
           docker compose -f docker-compose-local.yml logs sonarqube || true
           exit 1
 
-      # The server is throw-away and only the runner can reach it, but its default admin / admin is
-      # still replaced, with a password made for this run.
+      # Only the runner can reach the server, but its default admin / admin is still replaced, with a
+      # password made for this run.
       - name: Change the SonarQube default admin password
         run: |
           NEW_PASSWORD=$(openssl rand -hex 24)

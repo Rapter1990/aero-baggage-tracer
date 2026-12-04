@@ -14,9 +14,15 @@ Workflow: [.github/workflows/ci-cd.yml](../.github/workflows/ci-cd.yml), one fil
 
 ## SonarQube
 
-It is not an external service. `verify` starts the `sonarqube` service of `docker-compose-local.yml` (profile `quality`, embedded database, no volume) on the runner, replaces the default admin password with a random one made for the run, creates an analysis token, and passes it to the scanner as `SONAR_TOKEN` in the environment. Both are masked in the log and gone with the runner. The tests run before SonarQube starts and before the token exists, so no test can read it. Because nothing is configured outside the job, the gate cannot be skipped by a missing secret, and pull requests from forks run it too.
+It is not an external service. `verify` starts the `sonarqube` service of `docker-compose-local.yml` (SonarQube Community Build, `pull_policy: always`, profile `quality`) on the runner, replaces the default admin password with a random one made for the run, creates an analysis token, and passes it to the scanner as `SONAR_TOKEN` in the environment. Both are masked in the log. The runner is fresh each time, so the server starts empty, and the job ends with `down -v`, which also removes its volumes. The tests run before SonarQube starts and before the token exists, so no test can read it. Nothing is configured outside the job, so the gate cannot be skipped by a missing secret, and pull requests from forks run it too.
 
-For a local look: `docker compose -f docker-compose-local.yml up -d sonarqube`, then http://localhost:9000 (first login `admin` / `admin`).
+The same service is in `docker-compose.yml` (volumes `sonarqube-data`, `sonarqube-extensions`) and in `docker-compose-local.yml` (`sonarqube-local-data`, `sonarqube-local-extensions`). Both keep its data in volumes, so a local server remembers its analyses until `docker compose down -v`. It has a profile, so `docker compose up -d` does not start it (the standard stack and its readiness criteria are unchanged); start it by name:
+
+```powershell
+docker compose up -d sonarqube
+```
+
+then open http://localhost:9000 (first login `admin` / `admin`; SonarQube asks for a new password). It uses the fixed container name `sonarqube` and port 9000, so run only one of the two compose files at a time, like the rest of the stack.
 
 ## Settings
 
@@ -55,7 +61,7 @@ Actions → **AeroTrace CI/CD** → Run workflow, on `main`:
 
 ## Limits
 
-- The SonarQube container is the Community Build with an embedded database: fine for a throw-away gate, not for keeping history across runs. Its quality gate is the default one ("Sonar way").
+- The SonarQube container is the Community Build with its embedded database: fine for a CI gate (the runner is fresh each run, so there is no history, and "new code" is compared with nothing), not for a shared server. Its quality gate is the default one ("Sonar way").
 - Trivy reads the dependencies declared in the POMs, not a resolved dependency tree; SonarQube and the dependency review cover the rest.
 - The "deployment" is the Compose stack on the runner: Docker Compose is the only runtime of this project. The whole stack is heavy for a hosted runner (memory); if it does not fit, use a larger runner for the `deploy` job.
 - Actions are pinned to version tags, not commit SHAs.

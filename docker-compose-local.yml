@@ -326,19 +326,27 @@ services:
     networks:
       - aerotrace
 
-  # Code quality server for the CI quality gate (.github/workflows/ci-cd.yml); not part of the dev
-  # stack. Start it by name: docker compose -f docker-compose-local.yml up -d sonarqube
-  # Embedded database and no volume: every start is a clean, throw-away server (admin / admin first
-  # login; CI changes that password at once). For a local look at the gate: http://localhost:9000
+  # Code quality server (SonarQube Community Build) for the CI quality gate, .github/workflows/ci-cd.yml.
+  # Not started with the stack: it has a profile, so only a command that names it starts it:
+  #   docker compose -f docker-compose-local.yml up -d sonarqube      then http://localhost:9000 (first login admin / admin)
+  # Its data and extensions are kept in volumes, so a local server remembers its analyses (`down -v`
+  # forgets them). CI runs on a fresh runner, replaces the admin password at once and removes the volumes.
   sonarqube:
     profiles: ["quality"]
     image: sonarqube:community
+    pull_policy: always
     container_name: sonarqube
+    restart: unless-stopped
     environment:
       # A CI runner and most laptops do not allow the vm.max_map_count Elasticsearch asks for.
       SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
     ports:
       - "9000:9000"
+    volumes:
+      - sonarqube-local-data:/opt/sonarqube/data
+      - sonarqube-local-extensions:/opt/sonarqube/extensions
+    networks:
+      - aerotrace
 
 volumes:
   # postgres-18-data: PostgreSQL 18 needs its own volume. The old postgres-data volume was made by an
@@ -349,6 +357,8 @@ volumes:
   tempo-data:
   loki-data:
   elasticsearch-data:
+  sonarqube-local-data:
+  sonarqube-local-extensions:
 
 networks:
   aerotrace:

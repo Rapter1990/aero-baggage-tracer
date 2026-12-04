@@ -116,8 +116,18 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("docker compose -f docker-compose-local.yml up -d sonarqube", verify)
         self.assertIn("SONAR_URL: http://localhost:9000", self.text)
         self.assertNotIn("secrets.SONAR", self.text)
-        compose = (ROOT / "docker-compose-local.yml").read_text(encoding="utf-8")
-        self.assertRegex(compose, r"(?m)^  sonarqube:\s*$")
+        for name, prefix in (("docker-compose-local.yml", "sonarqube-local"), ("docker-compose.yml", "sonarqube")):
+            compose = (ROOT / name).read_text(encoding="utf-8")
+            service = compose.split(chr(10) + "  sonarqube:" + chr(10))[1].split(chr(10) + "volumes:")[0]
+            self.assertIn("image: sonarqube:community", service, name)
+            self.assertIn("pull_policy: always", service, name)
+            self.assertIn('"9000:9000"', service, name)  # plain mapping, see the compose notes
+            self.assertIn(f"{prefix}-data:/opt/sonarqube/data", service, name)
+            self.assertIn(f"{prefix}-extensions:/opt/sonarqube/extensions", service, name)
+            self.assertIn("- aerotrace", service, name)
+            self.assertIn("profiles:", service, name)  # not part of the standard startup
+            self.assertRegex(compose, rf"(?m)^  {prefix}-data:\s*$")
+            self.assertRegex(compose, rf"(?m)^  {prefix}-extensions:\s*$")
 
     def test_the_tests_run_once_before_sonarqube_exists(self):
         verify = self.jobs["verify"]

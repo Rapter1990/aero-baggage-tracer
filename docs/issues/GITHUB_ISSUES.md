@@ -428,7 +428,7 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 
 **Design decisions**
 - One workflow, `.github/workflows/ci-cd.yml`: `verify` (Spotless, tests once, JaCoCo, SonarQube gate), `scan`, `tooling-tests`, `images`, then the release jobs, which `need` all of them with no `always()` and run only on `main`, so a failed gate skips them.
-- SonarQube is a throw-away container on the runner (`sonarqube` in `docker-compose-local.yml`, profile `quality`); its admin password and analysis token are made per run and masked, so no Sonar secret or server is needed and the gate cannot be skipped by a missing setting. Registry is the `REGISTRY` variable, default `ghcr.io/<owner>`, with the image names `docker-compose.yml` already uses.
+- SonarQube is a container on the runner (`sonarqube` in `docker-compose-local.yml` and `docker-compose.yml`, profile `quality`, data in volumes); its admin password and analysis token are made per run and masked, so no Sonar secret or server is needed and the gate cannot be skipped by a missing setting. Registry is the `REGISTRY` variable, default `ghcr.io/<owner>`, with the image names `docker-compose.yml` already uses.
 - "Deployment" is the Compose stack at the published tag on the runner; rollback redeploys the previous release tag. Details: `docs/CI-CD.md`.
 
 **Acceptance criteria**
