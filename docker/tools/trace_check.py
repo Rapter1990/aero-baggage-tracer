@@ -138,7 +138,7 @@ def other_paths(agent, bag_tag):
         check(trace_id, "a trace holds the gateway, the recovery-service outbox and the search-service consumer")
 
     since = time.time() - 5
-    status, _ = call("PUT", f"{GATEWAY}/api/v1/capacity/resources/TRACE-CHECK", {"totalSlots": 3}, bearer(token("dummy.admin")))
+    status, _ = call("PUT", f"{GATEWAY}/api/v1/capacity/resources/TRACE-" + secrets.token_hex(4), {"totalSlots": 3}, bearer(token("dummy.admin")))
     check(status == 200, f"a capacity resource is changed (got {status})")
     trace_id, spans = find_trace(
         since,
