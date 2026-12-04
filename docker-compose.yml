@@ -2,7 +2,7 @@
 #   docker compose up -d
 # builds the images from the working tree and starts everything. It can return before every service
 # is ready: check with `docker compose ps -a`. The AeroTrace images are built locally by default
-# (pull_policy: build). Once CI publishes them (#20), pull instead: put AEROTRACE_PULL_POLICY=always,
+# (pull_policy: build). CI publishes them (#20, docs/CI-CD.md); to pull instead: put AEROTRACE_PULL_POLICY=always,
 # REGISTRY and TAG in .env (every later command needs them, or it builds over the pulled tag), then
 #   docker compose up -d --no-build
 # Sample data and the duplicate/late scan demo run on the host (Python 3, no packages):

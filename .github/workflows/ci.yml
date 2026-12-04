@@ -1,0 +1,178 @@
+# Reusable CI: format, build, tests, coverage, SonarQube quality gate, security scans, image builds.
+# Called by pr.yml (pull requests) and main.yml (pushes to main). Nothing here publishes or deploys:
+# main.yml publishes only if this whole workflow succeeded (AT-23).
+name: ci
+
+on:
+  workflow_call:
+    inputs:
+      simulate_gate_failure:
+        description: "Fail the quality gate on purpose, to show that nothing is published after it (AT-23)"
+        type: boolean
+        default: false
+    secrets:
+      SONAR_TOKEN:
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  quality-gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # SonarQube needs the history for new-code detection
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 25
+          cache: maven
+
+      - name: Simulated gate failure
+        if: ${{ inputs.simulate_gate_failure }}
+        run: |
+          echo "::error::Quality gate failed on purpose (simulate_gate_failure). Nothing may be published after this."
+          exit 1
+
+      - name: Format check (Spotless)
+        run: mvn -B -ntp spotless:check
+
+      - name: Require the SonarQube settings
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+        run: |
+          # Fail closed: a gate that cannot run is a failed gate, never a skipped one.
+          if [ -z "$SONAR_TOKEN" ] || [ -z "$SONAR_HOST_URL" ]; then
+            echo "::error::SONAR_TOKEN (secret) and SONAR_HOST_URL (variable) must be set; the quality gate cannot be skipped."
+            exit 1
+          fi
+
+      # No token here: the tests (pull request code included) must not see it.
+      - name: Build, unit and integration tests (Testcontainers), coverage
+        run: mvn -B -ntp verify
+
+      - name: SonarQube analysis and quality gate
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ vars.SONAR_HOST_URL }}
+          SONAR_PROJECT_KEY: ${{ vars.SONAR_PROJECT_KEY }}
+          SONAR_ORGANIZATION: ${{ vars.SONAR_ORGANIZATION }}
+        run: |
+          args=(-B -ntp org.sonarsource.scanner.maven:sonar-maven-plugin:5.1.0.4751:sonar
+            -Dsonar.host.url="$SONAR_HOST_URL"
+            -Dsonar.qualitygate.wait=true
+            -Dsonar.qualitygate.timeout=600)
+          [ -n "$SONAR_PROJECT_KEY" ] && args+=(-Dsonar.projectKey="$SONAR_PROJECT_KEY")
+          [ -n "$SONAR_ORGANIZATION" ] && args+=(-Dsonar.organization="$SONAR_ORGANIZATION")
+          mvn "${args[@]}"
+
+      - name: Test report in the job summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### Tests"
+            echo "| Module | Tests | Failures | Errors | Skipped |"
+            echo "|---|---|---|---|---|"
+            for dir in $(find . -type d \( -name surefire-reports -o -name failsafe-reports \) -path '*/target/*'); do
+              module=${dir#./}; module=${module%%/target*}
+              read -r t f e s < <(grep -h -o '<testsuite [^>]*' "$dir"/TEST-*.xml 2>/dev/null |
+                sed -E 's/.*tests="([0-9]+)".*errors="([0-9]+)".*skipped="([0-9]+)".*failures="([0-9]+)".*/\1 \4 \2 \3/' |
+                awk '{t+=$1;f+=$2;e+=$3;s+=$4} END {print t+0,f+0,e+0,s+0}')
+              echo "| $module ($(basename "$dir")) | $t | $f | $e | $s |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish test and coverage reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-and-coverage-reports
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            **/target/surefire-reports/
+            **/target/failsafe-reports/
+            **/target/site/jacoco/
+
+  security-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      # Dependencies declared in the POMs and secrets committed to the repository.
+      - name: Dependency and secret scan (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: fs
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: 1
+
+      - name: Dependency review (new vulnerable dependencies in this pull request)
+        if: ${{ github.event_name == 'pull_request' }}
+        uses: actions/dependency-review-action@v4
+        with:
+          fail-on-severity: high
+
+  tooling-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Workflow and deploy-script tests
+        run: python -m unittest discover -s docker/tools -p "test_*.py" -v
+
+  images:
+    needs: [quality-gate]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - discovery-server
+          - config-server
+          - identity-service
+          - journey-service
+          - recovery-service
+          - capacity-service
+          - search-service
+          - notification-service
+          - risk-streams-service
+          - api-gateway
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the image (not pushed)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.service }}/Dockerfile
+          load: true
+          push: false
+          tags: aerotrace-${{ matrix.service }}:ci
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: Image scan (Trivy)
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: aerotrace-${{ matrix.service }}:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: 1

@@ -43,7 +43,7 @@ Sources of truth: [BUSINESS_RULES.md](BUSINESS_RULES.md) and [ACCEPTANCE_TESTS.m
 | AT-20 | #19 | `OutboxRelayKafkaTest` (an event is published with a `traceparent` on the trace of the request that stored it); on the running stack `python docker/tools/trace_check.py` finds one Tempo trace holding the gateway, the journey-service, the relay's Kafka send and the search-service consumer span |
 | AT-21 | #19 | `RegistrationAcceptanceTest` (the registration INFO line, free of the bag tag and the passenger), `StructuredLogTest` (JSON fields); on the running stack `trace_check.py` finds that line in Loki by the trace's `trace_id` |
 | AT-22 | #11 | application level: `ApplicationRestartTest` (a second instance on the same database finds the committed case, history and events). |
-| AT-23 | #20 | |
-| AT-24 | #20 | |
+| AT-23 | #20 | `MainWorkflowTest` in `docker/tools/test_workflows.py` (publish, deploy and promote all depend on the `ci` workflow with no `always()`; the gate waits for SonarQube and fails closed without a token; `simulate_gate_failure` makes it fail on purpose). Run evidence: main workflow with `simulate_gate_failure`, see docs/CI-CD.md |
+| AT-24 | #20 | `DeployTest` in `docker/tools/test_deploy.py` (a failed smoke test or compose up redeploys the previous tag and smoke tests it; the drill; a failed rollback is reported), `MainWorkflowTest`. Run evidence: main workflow with `rollback_drill`, see docs/CI-CD.md |
 
 Rows marked "not tagged with its id yet" belong to issues that were delivered before this convention existed. Their behaviour is described in the issue's acceptance criteria, but the tests do not name the scenario. Tagging them is part of issue #21.
