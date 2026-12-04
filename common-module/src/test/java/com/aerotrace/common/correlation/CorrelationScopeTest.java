@@ -45,4 +45,31 @@ class CorrelationScopeTest {
     }
     assertThat(MDC.get(CorrelationId.MDC_KEY)).isEqualTo("outer");
   }
+
+  @Test
+  @DisplayName("the event id is in the logging context with the correlation id, then restored")
+  void putsTheEventIdInTheContext() {
+    MDC.put(CorrelationScope.EVENT_ID_KEY, "outer-event");
+    try (CorrelationScope ignored = CorrelationScope.of("corr-42", "evt-7")) {
+      assertThat(MDC.get(CorrelationId.MDC_KEY)).isEqualTo("corr-42");
+      assertThat(MDC.get(CorrelationScope.EVENT_ID_KEY)).isEqualTo("evt-7");
+    }
+    assertThat(MDC.get(CorrelationScope.EVENT_ID_KEY)).isEqualTo("outer-event");
+    MDC.remove(CorrelationScope.EVENT_ID_KEY);
+    try (CorrelationScope ignored = CorrelationScope.of("corr-42", "evt-7")) {
+      assertThat(MDC.get(CorrelationScope.EVENT_ID_KEY)).isEqualTo("evt-7");
+    }
+    assertThat(MDC.get(CorrelationScope.EVENT_ID_KEY)).isNull();
+  }
+
+  @Test
+  @DisplayName("a missing or unsafe event id is never copied into the context")
+  void ignoresAnUnsafeEventId() {
+    try (CorrelationScope ignored = CorrelationScope.of("corr-42", null)) {
+      assertThat(MDC.get(CorrelationScope.EVENT_ID_KEY)).isNull();
+    }
+    try (CorrelationScope ignored = CorrelationScope.of("corr-42", "bad\nvalue")) {
+      assertThat(MDC.get(CorrelationScope.EVENT_ID_KEY)).isNull();
+    }
+  }
 }

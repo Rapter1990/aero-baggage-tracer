@@ -17,3 +17,5 @@ databaseChangeLog:
       file: db/changelog/changes/008-scan-source-check-validate.sql
   - include:
       file: db/changelog/changes/009-dev-sample-journeys.sql
+  - include:
+      file: db/changelog/changes/010-outbox-trace-context.sql

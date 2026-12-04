@@ -55,14 +55,15 @@ Every changeset carries a `--rollback`. Roll back with Liquibase against the ser
    defaultSchemaName=journey
    liquibaseSchemaName=journey
    ```
-   Roll back the newest first: the validation (`008`: nothing to undo, the constraint stays), the `CHECK` (`007`: `DROP CONSTRAINT`), V3 (`006`: `DROP NOT NULL`), then V2 (`005`: `DROP COLUMN scan_source`). Sample data (`009`) rolls back first of all. Liquibase removes the `databasechangelog` row of each, so a later `update` applies them again.
-   The rollbacks of `008` to `005`, and of `009`, are run by `ScanSourceMigrationTest` (rollback, check the old rows, migrate again).
+   Roll back the newest first: the validation (`008`: nothing to undo, the constraint stays), the `CHECK` (`007`: `DROP CONSTRAINT`), V3 (`006`: `DROP NOT NULL`), then V2 (`005`: `DROP COLUMN scan_source`). The outbox column `trace_context` (`010`, issue #19: `DROP COLUMN`; the traces of events not yet published are lost, nothing else) and the sample data (`009`) roll back first of all. Liquibase removes the `databasechangelog` row of each, so a later `update` applies them again.
+   The rollbacks of `010`, `008` to `005`, and of `009`, are run by `ScanSourceMigrationTest` (rollback, check the old rows, migrate again).
 4. **Start the old image** and check `GET /actuator/health`.
 
 ### Limits
 
 | Change | Rollback | Data lost |
 |--------|----------|-----------|
+| `010` `trace_context` column (journey; recovery `013` and capacity `007` likewise) | `DROP COLUMN` | the stored trace parents of events not yet published; those events are then published on the relay's own trace |
 | `007`/`008` `CHECK` | `DROP CONSTRAINT` (the validation has nothing to undo) | none |
 | V3 `SET NOT NULL` | `DROP NOT NULL` | none |
 | V2 `ADD COLUMN` + backfill | `DROP COLUMN` | the column's values. They were derived (`API` for every row up to now), but any value the new version wrote after the rollout point is gone. Restore from the backup if it matters. |

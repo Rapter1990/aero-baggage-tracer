@@ -2,6 +2,8 @@ package com.aerotrace.riskstreams;
 
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.binder.kafka.KafkaStreamsMetrics;
+import io.micrometer.tracing.Tracer;
+import io.micrometer.tracing.propagation.Propagator;
 import java.time.Clock;
 import java.util.Properties;
 import org.apache.kafka.common.serialization.Serdes;
@@ -33,8 +35,14 @@ class RiskStreamsConfiguration {
   }
 
   @Bean
-  Topology riskTopology(RiskStreamsSettings settings, Clock clock, RiskStreamsMetrics metrics) {
-    return RiskStreamsTopology.build(settings.toProperties(), clock, metrics);
+  Topology riskTopology(
+      RiskStreamsSettings settings,
+      Clock clock,
+      RiskStreamsMetrics metrics,
+      Tracer tracer,
+      Propagator propagator) {
+    return RiskStreamsTopology.build(
+        settings.toProperties(), clock, metrics, new StreamTrace(tracer, propagator));
   }
 
   /**

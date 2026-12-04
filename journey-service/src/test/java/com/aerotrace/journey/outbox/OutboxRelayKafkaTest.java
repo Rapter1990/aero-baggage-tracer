@@ -1,5 +1,6 @@
 package com.aerotrace.journey.outbox;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.aerotrace.common.event.EventEnvelope;
@@ -8,6 +9,8 @@ import com.aerotrace.common.event.ScanReceivedPayload;
 import com.aerotrace.common.event.Topics;
 import com.aerotrace.common.security.Role;
 import com.aerotrace.journey.base.AbstractApiTest;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -24,6 +27,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.serialization.StringDeserializer;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -65,6 +69,7 @@ class OutboxRelayKafkaTest extends AbstractApiTest {
   }
 
   @Autowired private OutboxRelay relay;
+  @Autowired private Tracer tracer;
 
   private List<ConsumerRecord<String, String>> consumeFor(Set<String> bagTags, int expected) {
     Properties config = new Properties();
@@ -142,6 +147,31 @@ class OutboxRelayKafkaTest extends AbstractApiTest {
   }
 
   @Test
+  @DisplayName("AT-20 an event is published on the trace of the request that stored it")
+  void anEventIsPublishedOnTheTraceOfTheRequestThatStoredIt() throws Exception {
+    while (relay.publishPending() > 0) {}
+    Span request = tracer.nextSpan().name("test-request").start();
+    String bagTag;
+    try (Tracer.SpanInScope ignored = tracer.withSpan(request)) {
+      bagTag = bagWithScans(1);
+    } finally {
+      request.end();
+    }
+
+    relay.publishPending();
+
+    List<ConsumerRecord<String, String>> records = consumeFor(Set.of(bagTag), 1);
+    assertThat(records).hasSize(1);
+    assertThat(records.get(0).headers().lastHeader("traceparent")).isNotNull();
+    String traceparent =
+        new String(records.get(0).headers().lastHeader("traceparent").value(), UTF_8);
+    // 00-<trace id>-<span id>-<flags>: the trace id is the request's, the span is a new one.
+    String[] parts = traceparent.split("-");
+    assertThat(parts[1]).isEqualTo(request.context().traceId());
+    assertThat(parts[2]).isNotEqualTo(request.context().spanId());
+  }
+
+  @Test
   void twoReplicasRelayingAtOncePublishEveryEventExactlyOnce() throws Exception {
     while (relay.publishPending() > 0) {}
     Set<String> bags = new HashSet<>();
@@ -203,7 +233,14 @@ class OutboxRelayKafkaTest extends AbstractApiTest {
                     500)));
     OutboxRelay brokenRelay =
         new OutboxRelay(
-            outbox, unreachable, properties, clock, meters, observations, transactionManager);
+            outbox,
+            unreachable,
+            properties,
+            clock,
+            meters,
+            observations,
+            transactionManager,
+            NO_TRACE);
 
     assertThat(brokenRelay.publishPending()).isZero();
 

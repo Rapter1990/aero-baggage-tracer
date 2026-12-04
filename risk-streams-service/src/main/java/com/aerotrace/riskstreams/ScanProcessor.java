@@ -12,6 +12,8 @@ import com.aerotrace.common.event.UnsupportedSchemaVersionException;
 import com.aerotrace.common.model.AnomalyType;
 import com.aerotrace.common.model.Checkpoint;
 import com.aerotrace.common.model.RiskLevel;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
@@ -21,6 +23,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.apache.kafka.common.KafkaException;
+import org.apache.kafka.common.header.Headers;
 import org.apache.kafka.streams.KeyValue;
 import org.apache.kafka.streams.processor.PunctuationType;
 import org.apache.kafka.streams.processor.api.Processor;
@@ -83,7 +86,15 @@ final class ScanProcessor implements Processor<String, String, String, String> {
   /** HIGH legs of this task, as reported to the shared gauge. */
   private int highLegs;
 
+  private final StreamTrace trace;
+
   ScanProcessor(RiskStreamsProperties props, Clock clock, RiskStreamsMetrics metrics) {
+    this(props, clock, metrics, StreamTrace.NONE);
+  }
+
+  ScanProcessor(
+      RiskStreamsProperties props, Clock clock, RiskStreamsMetrics metrics, StreamTrace trace) {
+    this.trace = trace;
     this.props = props;
     this.clock = clock;
     this.metrics = metrics;
@@ -128,6 +139,18 @@ final class ScanProcessor implements Processor<String, String, String, String> {
 
   @Override
   public void process(Record<String, String> record) {
+    Span span = trace.start(record.headers(), "risk process");
+    try (Tracer.SpanInScope ignored = trace.inScope(span)) {
+      handle(record);
+    } catch (RuntimeException e) {
+      span.error(e);
+      throw e;
+    } finally {
+      span.end();
+    }
+  }
+
+  private void handle(Record<String, String> record) {
     Scan scan;
     try {
       scan = parse(record.value());
@@ -605,6 +628,9 @@ final class ScanProcessor implements Processor<String, String, String, String> {
   private Runnable forwardLater(
       String sink, String key, EventEnvelope<?> envelope, long timestamp) {
     String json = EventJson.write(envelope);
-    return () -> context.forward(new Record<>(key, json, timestamp), sink);
+    // Taken now, while the scan's span is current: the task runs later but the header must not
+    // change.
+    Headers headers = trace.outgoing();
+    return () -> context.forward(new Record<>(key, json, timestamp, headers), sink);
   }
 }

@@ -11,7 +11,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
-/** Tracing is active: the gateway starts or continues a trace and propagates it downstream. */
+/** Tracing is active: the gateway starts its own trace and propagates it downstream. */
 class TracingTest extends GatewayTestBase {
 
   private static RSAKey key;
@@ -35,14 +35,16 @@ class TracingTest extends GatewayTestBase {
   }
 
   @Test
-  void continuesATraceStartedByTheCaller() {
+  void ignoresTheTraceContextOfTheCaller() {
     String traceId = "4bf92f3577b34da6a3ce929d0e0e4736";
 
     HttpResponse<String> response =
-        get("/api/v1/echo/ping", token(), "traceparent", "00-" + traceId + "-00f067aa0ba902b7-01");
+        get("/api/v1/echo/ping", token(), "traceparent", "00-" + traceId + "-00f067aa0ba902b7-00");
 
-    assertThat(json(response).get("traceparent").asString()).startsWith("00-" + traceId + "-");
-    // The gateway is a hop of its own: a new span, not the caller's span id passed through.
-    assertThat(json(response).get("traceparent").asString()).doesNotContain("-00f067aa0ba902b7-");
+    // A client cannot pick the trace id or turn sampling off or on: the gateway starts its own
+    // trace, and passes that one downstream.
+    String downstream = json(response).get("traceparent").asString();
+    assertThat(downstream).matches("00-[0-9a-f]{32}-[0-9a-f]{16}-0[01]");
+    assertThat(downstream).doesNotContain(traceId);
   }
 }

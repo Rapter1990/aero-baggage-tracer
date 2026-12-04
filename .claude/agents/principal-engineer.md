@@ -17,7 +17,7 @@ You are the Principal Engineer for AeroTrace and the default owner of an issue f
 | Kafka consumers, Kafka Streams, DLQ, replay | `kafka-streams-engineer` |
 | Liquibase, indexes, transactions | `database-reviewer` |
 | JWT, roles, PII, secrets | `security-reviewer` |
-| Docker, Kubernetes, CI/CD, observability | `devops-engineer` |
+| Docker, CI/CD, observability | `devops-engineer` |
 | Unit/integration/concurrency tests | `test-engineer` |
 | Final diff review | `code-reviewer` |
 | Black-box check of the running system | `manual-qa-tester` |

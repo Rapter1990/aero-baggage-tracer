@@ -10,6 +10,7 @@ import com.aerotrace.capacity.model.dto.ResourceResponse;
 import com.aerotrace.capacity.model.entity.CapacityReservationEntity;
 import com.aerotrace.capacity.model.entity.CapacityResourceEntity;
 import com.aerotrace.capacity.model.entity.OutboxEventEntity;
+import com.aerotrace.capacity.outbox.TraceContextCarrier;
 import com.aerotrace.capacity.repository.CapacityReservationRepository;
 import com.aerotrace.capacity.repository.CapacityResourceRepository;
 import com.aerotrace.capacity.repository.OutboxEventRepository;
@@ -53,6 +54,7 @@ public class CapacityService {
   private final Clock clock;
   private final MeterRegistry meters;
   private final TransactionTemplate transaction;
+  private final TraceContextCarrier trace;
 
   public CapacityService(
       CapacityResourceRepository resources,
@@ -61,7 +63,9 @@ public class CapacityService {
       CapacityProperties properties,
       Clock clock,
       MeterRegistry meters,
-      PlatformTransactionManager transactionManager) {
+      PlatformTransactionManager transactionManager,
+      TraceContextCarrier trace) {
+    this.trace = trace;
     this.resources = resources;
     this.reservations = reservations;
     this.outbox = outbox;
@@ -332,6 +336,10 @@ public class CapacityService {
             clock);
     outbox.save(
         new OutboxEventEntity(
-            Topics.CAPACITY_CHANGED, resource.getId(), EventJson.write(envelope), now));
+            Topics.CAPACITY_CHANGED,
+            resource.getId(),
+            EventJson.write(envelope),
+            now,
+            trace.capture()));
   }
 }

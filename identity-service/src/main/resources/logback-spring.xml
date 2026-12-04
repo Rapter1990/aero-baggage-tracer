@@ -1,7 +1,35 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <configuration>
-  <!-- Spring Boot defaults (console output with the trace id in each line). -->
-  <include resource="org/springframework/boot/logging/logback/base.xml"/>
+  <!-- Spring Boot defaults (console pattern with the trace id in each line). -->
+  <include resource="org/springframework/boot/logging/logback/defaults.xml"/>
+
+  <!-- Console format. Text by default. With logging.structured.format.console=logstash (Compose sets
+       LOGGING_STRUCTURED_FORMAT_CONSOLE) each line is one JSON object: message, level, logger, and
+       the logging context (traceId, spanId, correlationId, eventId) plus the service name from
+       logging.structured.json.add.service. Only "logstash" is wired here; other values are unsupported (no console output),
+       leave the property unset or use logstash. -->
+  <springProperty scope="context" name="CONSOLE_FORMAT" source="logging.structured.format.console"
+                  defaultValue="text"/>
+
+  <appender name="text" class="ch.qos.logback.core.ConsoleAppender">
+    <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+      <level>${CONSOLE_LOG_THRESHOLD}</level>
+    </filter>
+    <encoder>
+      <pattern>${CONSOLE_LOG_PATTERN}</pattern>
+      <charset>${CONSOLE_LOG_CHARSET}</charset>
+    </encoder>
+  </appender>
+
+  <appender name="logstash" class="ch.qos.logback.core.ConsoleAppender">
+    <filter class="ch.qos.logback.classic.filter.ThresholdFilter">
+      <level>${CONSOLE_LOG_THRESHOLD}</level>
+    </filter>
+    <encoder class="org.springframework.boot.logging.logback.StructuredLogEncoder">
+      <format>logstash</format>
+      <charset>${CONSOLE_LOG_CHARSET}</charset>
+    </encoder>
+  </appender>
 
   <!-- Also hand every log line to OpenTelemetry (collector -> Loki), tagged with the current
        trace and span id. Installed with the OpenTelemetry bean: see OpenTelemetryLogsConfiguration. -->
@@ -11,6 +39,7 @@
   </appender>
 
   <root level="INFO">
+    <appender-ref ref="${CONSOLE_FORMAT:-text}"/>
     <appender-ref ref="OPENTELEMETRY"/>
   </root>
 </configuration>

@@ -18,6 +18,8 @@ import org.springframework.data.repository.query.Param;
 
 public interface RecoveryCaseRepository extends JpaRepository<RecoveryCaseEntity, UUID> {
 
+  long countByState(RecoveryState state);
+
   Optional<RecoveryCaseEntity> findByIdempotencyKey(String idempotencyKey);
 
   /** The active case of a bag and leg: the one whose state is not in the given final states. */

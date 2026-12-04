@@ -16,10 +16,25 @@ import org.slf4j.MDC;
  */
 public final class CorrelationScope implements AutoCloseable {
 
-  private final String previous;
+  /** Logging-context key of the id of the event being handled (a field of every JSON log line). */
+  public static final String EVENT_ID_KEY = "eventId";
 
-  private CorrelationScope(String correlationId) {
+  private final String previous;
+  private final String previousEventId;
+
+  private final boolean withEventId;
+
+  private CorrelationScope(String correlationId, String eventId, boolean withEventId) {
+    this.withEventId = withEventId;
     this.previous = MDC.get(CorrelationId.MDC_KEY);
+    this.previousEventId = MDC.get(EVENT_ID_KEY);
+    if (withEventId) {
+      if (CorrelationId.isValid(eventId)) {
+        MDC.put(EVENT_ID_KEY, eventId);
+      } else {
+        MDC.remove(EVENT_ID_KEY);
+      }
+    }
     if (CorrelationId.isValid(correlationId)) {
       MDC.put(CorrelationId.MDC_KEY, correlationId);
     } else {
@@ -28,7 +43,14 @@ public final class CorrelationScope implements AutoCloseable {
   }
 
   public static CorrelationScope of(String correlationId) {
-    return new CorrelationScope(correlationId);
+    return new CorrelationScope(correlationId, null, false);
+  }
+
+  /**
+   * Also puts the id of the event being handled into the logging context (field {@code eventId}).
+   */
+  public static CorrelationScope of(String correlationId, String eventId) {
+    return new CorrelationScope(correlationId, eventId, true);
   }
 
   @Override
@@ -37,6 +59,13 @@ public final class CorrelationScope implements AutoCloseable {
       MDC.remove(CorrelationId.MDC_KEY);
     } else {
       MDC.put(CorrelationId.MDC_KEY, previous);
+    }
+    if (withEventId) {
+      if (previousEventId == null) {
+        MDC.remove(EVENT_ID_KEY);
+      } else {
+        MDC.put(EVENT_ID_KEY, previousEventId);
+      }
     }
   }
 }

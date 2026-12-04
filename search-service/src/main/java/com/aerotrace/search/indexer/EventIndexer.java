@@ -15,6 +15,8 @@ import com.aerotrace.search.elastic.IndexFamily;
 import com.aerotrace.search.indexer.ReadModelWriter.CaseWrite;
 import com.aerotrace.search.indexer.ReadModelWriter.ItemResult;
 import com.aerotrace.search.indexer.ReadModelWriter.RiskHour;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
 import java.io.IOException;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -49,16 +51,19 @@ public class EventIndexer {
   private final IndexAdmin admin;
   private final DeadLetterPublisher deadLetters;
   private final IndexMetrics metrics;
+  private final RecordTrace trace;
 
   public EventIndexer(
       ReadModelWriter writer,
       IndexAdmin admin,
       DeadLetterPublisher deadLetters,
-      IndexMetrics metrics) {
+      IndexMetrics metrics,
+      RecordTrace trace) {
     this.writer = writer;
     this.admin = admin;
     this.deadLetters = deadLetters;
     this.metrics = metrics;
+    this.trace = trace;
   }
 
   /** A readable event of the batch and the record it came from. */
@@ -106,12 +111,20 @@ public class EventIndexer {
     for (int i = 0; i < events.size(); i++) {
       Read<T> read = events.get(i);
       ItemResult result = results.get(i);
-      try (CorrelationScope ignored = CorrelationScope.of(read.event().correlationId())) {
+      // The span covers the event's settlement after the bulk write (the write is one call for
+      // the whole batch); a refused event marks it as an error.
+      Span span = trace.start(read.record(), "index " + read.record().topic());
+      try (Tracer.SpanInScope inTrace = trace.inScope(span);
+          CorrelationScope ignored =
+              CorrelationScope.of(read.event().correlationId(), read.event().eventId())) {
         if (result.rejected()) {
           // Refused for good (for example by the strict mapping): retrying cannot help.
+          span.tag("index.outcome", "dead-lettered");
+          span.error(new IllegalStateException("refused by the index"));
           deadLetters.publish(read.record(), "refused by the index: " + result.rejection());
           metrics.count(read.record().topic(), Outcome.FAILED);
         } else {
+          span.tag("index.outcome", result.outcome().tag());
           metrics.count(read.record().topic(), result.outcome());
           metrics.acknowledged(read.event().publishedAt());
           LOG.debug(
@@ -120,6 +133,8 @@ public class EventIndexer {
               read.event().aggregateId(),
               result.outcome().tag());
         }
+      } finally {
+        span.end();
       }
     }
   }

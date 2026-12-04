@@ -48,7 +48,8 @@ class ReviewHardeningTest extends AbstractApiTest {
 
   @SuppressWarnings("unchecked")
   private OutboxRelay relayWith(KafkaTemplate<String, String> kafka) {
-    return new OutboxRelay(outbox, kafka, properties, clock, meters, observations, transactions);
+    return new OutboxRelay(
+        outbox, kafka, properties, clock, meters, observations, transactions, NO_TRACE);
   }
 
   @SuppressWarnings("unchecked")

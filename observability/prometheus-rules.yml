@@ -23,3 +23,58 @@ groups:
             scan_audit.scan_source is nullable although the application treats it as mandatory.
             Once every replica writes scan_source, set JOURNEY_LIQUIBASE_CONTEXTS=expand,contract
             and restart (docs/migrations/README.md).
+
+  # Operational alerts (issue #19). Tested by OperationalAlertRulesTest (journey-service, part of
+  # mvn verify): change that test together with these rules. Thresholds suit local development.
+  - name: operations
+    rules:
+      # Bags at HIGH risk (risk-streams-service gauge): 25 more than 10 minutes ago.
+      - alert: HighRiskSurge
+        expr: >-
+          max by (service_name) (baggage_risk_high)
+          - max by (service_name) (baggage_risk_high offset 10m) > 25
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Bags at HIGH risk rose by more than 25 in 10 minutes"
+          description: >-
+            The number of bags at HIGH risk grew quickly. Open the AeroTrace - Kafka
+            Streams dashboard and check which flights are affected.
+
+      # Events waiting in an outbox. The journey-service names its gauge journey_outbox_pending_events;
+      # the recovery-service and the capacity-service export outbox_pending_count.
+      - alert: OutboxBacklog
+        expr: >-
+          max by (service_name)
+          ({__name__=~"journey_outbox_pending_events|outbox_pending_count"}) > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "More than 100 outbox events are waiting to be published"
+          description: >-
+            {{ $labels.service_name }} has had more than 100 events waiting for 10 minutes. Check
+            that Kafka is reachable and look at the AeroTrace - Outbox dashboard.
+
+      - alert: StreamLagProlonged
+        expr: max by (service_name) (stream_lag_seconds) > 300
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "The stream processing is more than 5 minutes behind"
+          description: >-
+            {{ $labels.service_name }} has been more than 5 minutes behind the newest scan
+            for 10 minutes. Risk results are late: check Kafka and the stream threads.
+
+      - alert: ReservationConflicts
+        expr: sum by (service_name) (increase(capacity_reservation_conflicts_total[5m])) > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Many capacity reservations are being refused"
+          description: >-
+            More than 20 reservations were refused in 5 minutes by {{ $labels.service_name }}.
+            The slots may be sold out for a flight, or a client keeps retrying.

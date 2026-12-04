@@ -68,7 +68,14 @@ class OutboxMetricsTest extends AbstractApiTest {
 
   private OutboxRelay relay(ObservationRegistry observations) {
     return new OutboxRelay(
-        outbox, kafkaThatAcknowledges(), properties, clock, meters, observations, transactions);
+        outbox,
+        kafkaThatAcknowledges(),
+        properties,
+        clock,
+        meters,
+        observations,
+        transactions,
+        NO_TRACE);
   }
 
   private double gauge(String name) {

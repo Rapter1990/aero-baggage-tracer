@@ -22,6 +22,7 @@ import com.aerotrace.recovery.model.dto.response.PageResponse;
 import com.aerotrace.recovery.model.entity.OutboxEventEntity;
 import com.aerotrace.recovery.model.entity.RecoveryCaseEntity;
 import com.aerotrace.recovery.model.entity.StateTransitionEntity;
+import com.aerotrace.recovery.outbox.TraceContextCarrier;
 import com.aerotrace.recovery.repository.OutboxEventRepository;
 import com.aerotrace.recovery.repository.RecoveryCaseRepository;
 import com.aerotrace.recovery.repository.StateTransitionRepository;
@@ -76,6 +77,7 @@ public class RecoveryCaseService {
   private final MeterRegistry meters;
   private final CapacityGateway capacity;
   private final TransactionTemplate transaction;
+  private final TraceContextCarrier trace;
 
   public RecoveryCaseService(
       RecoveryCaseRepository cases,
@@ -84,7 +86,9 @@ public class RecoveryCaseService {
       Clock clock,
       MeterRegistry meters,
       CapacityGateway capacity,
-      PlatformTransactionManager transactionManager) {
+      PlatformTransactionManager transactionManager,
+      TraceContextCarrier trace) {
+    this.trace = trace;
     this.capacity = capacity;
     this.cases = cases;
     this.transitions = transitions;
@@ -658,7 +662,11 @@ public class RecoveryCaseService {
             clock);
     outbox.save(
         new OutboxEventEntity(
-            Topics.CASE_CHANGED, c.getId().toString(), EventJson.write(envelope), now));
+            Topics.CASE_CHANGED,
+            c.getId().toString(),
+            EventJson.write(envelope),
+            now,
+            trace.capture()));
   }
 
   /** Who is acting: the token's subject, cut to the 100 characters of the audit columns. */

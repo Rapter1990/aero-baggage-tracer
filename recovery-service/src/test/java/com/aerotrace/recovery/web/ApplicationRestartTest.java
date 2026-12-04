@@ -25,10 +25,10 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.core.env.Environment;
 
 /**
- * AT-22 at the application level: the application is stopped (as when a pod is killed) and a new
- * one is started against the same PostgreSQL. Everything committed is still there, a retried move
- * is still answered with the original, and the case carries on from where it was. The same check
- * with a real Kubernetes pod restart on Minikube belongs to issue #18.
+ * AT-22 at the application level: the application is stopped (as when a container is killed) and a
+ * new one is started against the same PostgreSQL. Everything committed is still there, a retried
+ * move is still answered with the original, and the case carries on from where it was. The same
+ * check with a real container restart is checked with Docker Compose.
  */
 @SpringBootTest
 class ApplicationRestartTest extends AbstractRecoveryTest {

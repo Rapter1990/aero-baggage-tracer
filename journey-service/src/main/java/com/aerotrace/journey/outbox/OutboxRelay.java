@@ -8,6 +8,8 @@ import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
 import io.micrometer.observation.Observation;
 import io.micrometer.observation.ObservationRegistry;
+import io.micrometer.tracing.Span;
+import io.micrometer.tracing.Tracer;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -42,6 +44,7 @@ public class OutboxRelay {
   private final ObservationRegistry observations;
   private final Timer publishDelay;
   private final TransactionTemplate transaction;
+  private final TraceContextCarrier trace;
 
   public OutboxRelay(
       OutboxEventRepository outbox,
@@ -50,7 +53,9 @@ public class OutboxRelay {
       Clock clock,
       MeterRegistry meters,
       ObservationRegistry observations,
-      PlatformTransactionManager transactionManager) {
+      PlatformTransactionManager transactionManager,
+      TraceContextCarrier trace) {
+    this.trace = trace;
     this.transaction = new TransactionTemplate(transactionManager);
     this.outbox = outbox;
     this.kafka = kafka;
@@ -111,9 +116,7 @@ public class OutboxRelay {
     int sent = 0;
     for (OutboxEventEntity row : batch) {
       try {
-        kafka
-            .send(row.getTopic(), row.getMessageKey(), row.getPayload())
-            .get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        sendOne(row);
       } catch (InterruptedException e) {
         Thread.currentThread().interrupt();
         row.recordFailure();
@@ -139,6 +142,37 @@ public class OutboxRelay {
       sent++;
     }
     return sent;
+  }
+
+  /** Sends one event; with a stored trace context the send continues the request's trace. */
+  private void sendOne(OutboxEventEntity row) throws Exception {
+    Span span = startSpan(row);
+    try (Tracer.SpanInScope ignored = span == null ? null : trace.inScope(span)) {
+      kafka
+          .send(row.getTopic(), row.getMessageKey(), row.getPayload())
+          .get(SEND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    } catch (Exception e) {
+      if (span != null) {
+        span.error(e);
+      }
+      throw e;
+    } finally {
+      if (span != null) {
+        span.end();
+      }
+    }
+  }
+
+  /** The span of the send; a trace problem must never keep an event from being published. */
+  private Span startSpan(OutboxEventEntity row) {
+    try {
+      return trace.restore(row.getTraceContext(), "outbox publish");
+    } catch (RuntimeException e) {
+      LOG.warn(
+          "The stored trace context of an outbox event could not be used: {}",
+          e.getClass().getSimpleName());
+      return null;
+    }
   }
 
   /** True when the broker refused the event in a way that retrying cannot change. */

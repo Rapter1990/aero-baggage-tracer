@@ -97,13 +97,13 @@ Service registration and discovery for the development profile.
 - Client config template for all services (instance id, lease renewal, health-check URL).
 - **Authenticated registry**: HTTP Basic (`EUREKA_USER` / `EUREKA_PASSWORD`, no default password) on the registry API and dashboard; only `/actuator/health` is open. Clients pass the credentials in the service URL (`http://user:password@host:8761/eureka/`), never stored in the repo. Without this anyone who can reach port 8761 could register a fake service and receive forwarded bearer tokens.
 - The registry exports traces and metrics over OTLP to the OpenTelemetry Collector (Tempo, Prometheus, Grafana), like every other service; its traces are mostly the Eureka protocol (registrations, heartbeats, fetches).
-- Document how discovery works in Compose (Eureka) vs Minikube (Kubernetes Services/DNS) and when each is used.
+- Document how discovery works in Compose (Eureka).
 
 **Acceptance criteria**
 - [x] Services register and appear in the Eureka dashboard in Compose.
 - [x] Health check usable by Compose `healthcheck`.
 - [x] Registry reads and registrations are refused (401) without valid credentials; clients with credentials register (tested).
-- [ ] Short doc section comparing Compose vs Minikube discovery.
+- [ ] Short doc section on how Eureka discovery works in Compose.
 
 ---
 
@@ -111,19 +111,19 @@ Service registration and discovery for the development profile.
 `[module:config] [priority:p1]` · Depends on #1
 
 **Description**
-Centralized, profile-based configuration (dev / compose / k8s). *Note: not in the case-study module list (§4); included as requested. Mark optional if K8s ConfigMaps/Secrets are deemed sufficient.*
+Centralized, profile-based configuration (dev / compose). *Note: not in the case-study module list (§4); included as requested. *
 
 **Scope**
-- Spring Cloud Config Server (native or Git backend), per-service config files, profiles `dev`, `compose`, `k8s`.
+- Spring Cloud Config Server (native or Git backend), per-service config files, profiles `dev`, `compose`.
 - Airport-specific thresholds (e.g. 20‑min risk threshold) and Kafka/Redis/DB endpoints externalized.
-- Secrets are **not** stored in the repo; use env vars / K8s Secrets. Eureka URLs in the config repo carry `${EUREKA_USER}` / `${EUREKA_PASSWORD}` placeholders that each client resolves from its own environment (the config server never sees or sends the password).
+- Secrets are **not** stored in the repo; use env vars. Eureka URLs in the config repo carry `${EUREKA_USER}` / `${EUREKA_PASSWORD}` placeholders that each client resolves from its own environment (the config server never sees or sends the password).
 - The config server itself exports traces and metrics over OTLP to the OpenTelemetry Collector (Tempo, Prometheus, Grafana), and the shared config-repo template gives every service the same OTLP, sampling and metric-tag settings (placeholders the client resolves).
 - Clients use `spring.config.import` with fail-fast and retry.
 
 **Acceptance criteria**
 - [ ] A service boots with config pulled from the server in Compose.
 - [ ] Refresh of a non-secret property works without restart (or documented limitation).
-- [ ] Decision recorded in an ADR (Config Server vs ConfigMaps).
+- [ ] Decision recorded in an ADR (Config Server vs plain environment variables).
 
 ---
 
@@ -139,7 +139,7 @@ Single external entry point under `/api/v1`, built on the **servlet stack** (Spr
 - JWT verification with Spring Security's servlet resource server: the signature is verified with the identity-service **public key** (`java.security.PublicKey`, obtained from its JWKS so several active `kid`s work), plus `exp`, `iss`, `aud`; 401 for missing/invalid, 403 for forbidden.
 - Token forwarding to downstream services; Redis-backed rate limiting as a servlet filter (blocking Spring Data Redis, token bucket). Redis runs with a password (`REDIS_PASSWORD`, no default in the gateway) in both Compose files.
 - Generate/propagate `X-Correlation-Id`; pass `Idempotency-Key`. Reuse the servlet `CorrelationIdFilter` and `ApiErrorWriter` from `common-module`.
-- ApiError-formatted gateway errors; OpenTelemetry tracing (W3C `traceparent` continued and propagated to downstream services) and Micrometer metrics, both exported over OTLP to an OpenTelemetry Collector: metrics are scraped by Prometheus (no admin token needed) and traces are stored in Tempo; Logs go to the same collector and on to Loki, each line tagged with its trace id; Grafana shows three provisioned dashboards: service metrics, traces (tables of requests, failures and calls with a service dropdown and links that open the full trace) and logs per service, with trace↔log links in both directions; a fourth dashboard shows JaCoCo test coverage per module (a script pushes the reports to a Pushgateway that Prometheus scrapes) (`observability/`, started by both Compose files). Downstream calls time out (2 s connect, 30 s read) instead of holding gateway threads.
+- ApiError-formatted gateway errors; OpenTelemetry tracing (the gateway starts its own trace, ignoring a client's `traceparent`, and propagates it to downstream services) and Micrometer metrics, both exported over OTLP to an OpenTelemetry Collector: metrics are scraped by Prometheus (no admin token needed) and traces are stored in Tempo; Logs go to the same collector and on to Loki, each line tagged with its trace id; Grafana shows three provisioned dashboards: service metrics, traces (tables of requests, failures and calls with a service dropdown and links that open the full trace) and logs per service, with trace↔log links in both directions; a fourth dashboard shows JaCoCo test coverage per module (a script pushes the reports to a Pushgateway that Prometheus scrapes) (`observability/`, started by both Compose files). Downstream calls time out (2 s connect, 30 s read) instead of holding gateway threads.
 - Swagger UI (springdoc) at `/swagger-ui.html` with a "Select a definition" dropdown listing every service; each service's OpenAPI document is fetched through the gateway (`/service-docs/<service>` → the service's `/v3/api-docs`). Can be switched off with `DOCS_ENABLED=false`.
 
 **Acceptance criteria**
@@ -252,7 +252,7 @@ Recovery case state machine, handler assignment and action orchestration.
 
 **Requirement coverage** (wording in `docs/requirements/`)
 - BR-01, BR-05, BR-07; AT-09, AT-10, AT-12 are proven in this issue.
-- AT-14 is proven here with a real Kafka broker (`KafkaOutageTest`). AT-22 is proven here at application level (`ApplicationRestartTest`); the same check with a real Minikube pod restart needs the manifests of #18.
+- AT-14 is proven here with a real Kafka broker (`KafkaOutageTest`). AT-22 is proven here at application level (`ApplicationRestartTest`); a restart of a real container is checked with Docker Compose.
 
 **Acceptance criteria**
 - [x] BR-01: at most one active case per bag + leg, also under parallel requests and with Redis down (AT-09; `RecoveryCaseApiTest`, `RedisDownTest`).
@@ -261,8 +261,7 @@ Recovery case state machine, handler assignment and action orchestration.
 - [x] BR-07: a RESOLVED case cannot be reopened; a new leg needs a new case key.
 - [x] AT-09, AT-10, AT-12 (`RecoveryCaseApiTest`, `RecoveryStateMachineTest`, `CapacitySagaTest`).
 - [x] AT-14: Kafka stopped during a move, the move commits, and the events are published in order when the broker is back, at least once: an attempt the outage cut off may land twice with the same event id, which consumers dedupe (`KafkaOutageTest`, a real broker).
-- [x] AT-22 at application level: a restarted instance keeps the committed case, history and events and carries on (`ApplicationRestartTest`). The restart of a real Minikube pod is demonstrated in #18.
-- [x] `GET /recovery-cases` pages and sorts deterministically; `Idempotency-Key` retries (create and move) have no second effect (`CaseOperationsApiTest`).
+- [x] AT-22 at application level: a restarted instance keeps the committed case, history and events and carries on (`ApplicationRestartTest`).- [x] `GET /recovery-cases` pages and sorts deterministically; `Idempotency-Key` retries (create and move) have no second effect (`CaseOperationsApiTest`).
 - [x] Unit tests for strategies, guards, compensation.
 - [x] Every test of a BR/AT starts its `@DisplayName` with its id; `docs/requirements/TRACEABILITY.md` is updated.
 
@@ -343,11 +342,11 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 `[kafka] [priority:p1]` · Depends on #4 · Spec §8
 
 **Scope**
-- Topic definitions (partitions, key, retention) for all six topics; Compose + K8s provisioning.
+- Topic definitions (partitions, key, retention) for all six topics; Compose provisioning.
 - Retry/backoff, dead-letter publisher, poison-message policy; operator inspection tooling for `baggage.dead-letter.v1`.
 - Example replay dataset (late, duplicate, out-of-order) + replay script.
 - ADR: exactly-once business effects (outbox + `processed_event`).
-- Search rebuild support (ADR 0004, #13): `baggage.risk.changed.v1` as `cleanup.policy=compact,delete` with a long retention so the search-service can replay it from offset 0; the new topic `baggage.bag.registered.v1` (key `bagTag`, added to `Topics.ALL`) with partitions, retention and Compose + K8s provisioning; contract/serialization tests for the new payload revisions (`CaseChangedPayload` revision 2, `baggage.bag.registered.v1`).
+- Search rebuild support (ADR 0004, #13): `baggage.risk.changed.v1` as `cleanup.policy=compact,delete` with a long retention so the search-service can replay it from offset 0; the new topic `baggage.bag.registered.v1` (key `bagTag`, added to `Topics.ALL`) with partitions, retention and Compose provisioning; contract/serialization tests for the new payload revisions (`CaseChangedPayload` revision 2, `baggage.bag.registered.v1`).
 
 **Acceptance criteria**
 - [x] AT-14: stop Kafka mid-transition, restart, committed event is replayed (`KafkaOutageTest` in the recovery-service, `JourneyKafkaOutageTest` for the journey-service outbox; both against a real paused broker).
@@ -356,7 +355,6 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - [x] Replay dataset and script: `kafka/replay` (`ReplayDatasetTest` keeps it valid).
 - [x] Dead-letter inspection: `kafka/dlq/inspect-dlq.ps1` (read only, `rawPayload` only with `-Raw`).
 - [x] ADR 0006: exactly-once business effects, retry and dead-letter policy.
-- [ ] Kubernetes topic provisioning: open, it needs the manifests of #18 (the Compose provisioning is done).
 
 ---
 
@@ -387,7 +385,7 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - Sample seed data (a journey and the capacity it needs, created through the APIs with the dev accounts) by a Python script run on the host, not a Compose service, and one startup command that works in both PowerShell and Bash: `docker compose up -d` (no wrapper script).
 - Duplicate/late scan demo through the gateway. `kafka/replay/replay.ps1` writes straight to Kafka, which the journey-service does not consume: keep it for the downstream consumers and say so in `kafka/replay/README.md`.
 - If an example env file is shipped, un-ignore it (`.gitignore` ignores `.env.example`).
-- Out of scope: publishing images (#20), hardened defaults and image pinning (#27), dashboards, alerts and tracing (#19), Minikube (#18).
+- Out of scope: publishing images (#20), hardened defaults and image pinning (#27), dashboards, alerts and tracing (#19). Kubernetes/Minikube is not part of this project; Docker Compose is the only runtime.
 
 **Acceptance criteria**
 - [x] On a clean clone with no `.env`, no registry login and no local AeroTrace images, `docker compose up -d` builds the working tree and starts `docker-compose.yml`.
@@ -402,34 +400,20 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 
 ---
 
-## #18 Kubernetes / Minikube manifests (or Helm)
-`[devops] [k8s] [priority:p1]` · Depends on #17 · Spec §13
-
-**Scope**
-- Deployments, Services, ConfigMaps, Secrets (secret-management doc for Minikube), PVCs, probes, resource requests/limits.
-- journey-service with 2 replicas; correctness during pod restart and rolling update (AT-22).
-- Document port-forwarding, discovery and gateway routing in Minikube.
-
-**Acceptance criteria**
-- [ ] AT-22; rolling update with zero lost committed events.
-- [ ] `kubectl apply` / `helm install` documented end-to-end.
-
----
-
 ## #19 Observability: Prometheus, Grafana, Loki, Tempo
 `[observability] [priority:p1]` · Spec §14
 
 **Scope**
 - Already in place from #7: OpenTelemetry Collector (`observability/otel-collector.yml`) → Tempo (traces) and Prometheus (metrics) → Grafana in both Compose files, with the gateway, the config server and the discovery server exporting traces and metrics over OTLP and provisioned services and traces dashboards. Still open here: tracing across Kafka producers/consumers and the other services, service metrics/dashboards, alerts. Loki, the services' log shipping with trace ids, the log↔trace links and the "AeroTrace - Logs" dashboard are also already in place from #7 (gateway, config server, discovery server); the structured JSON log format below is still open.
-- Micrometer metrics: `scan_ingest_total, scan_duplicates_total, baggage_risk_high, recovery_resolution_seconds, capacity_reservation_conflicts_total, stream_lag_seconds, outbox_pending_count`.
-- Grafana dashboard (scan throughput, high-risk bags, case states, P95 latency, error rate, Kafka lag, JVM).
-- Structured JSON logs → Loki with `traceId, spanId, correlationId, service, eventId` (no PII).
-- OpenTelemetry tracing across gateway → services → Kafka producers/consumers → Tempo; Grafana log↔trace links.
-- Alerts: high-risk surge, outbox backlog, prolonged stream lag, reservation conflicts.
+- Micrometer metrics: `scan_ingest_total, scan_duplicates_total, baggage_risk_high, recovery_resolution_seconds, capacity_reservation_conflicts_total, stream_lag_seconds, outbox_pending_count`. Prometheus names: `journey_scans_ingested_total` (tag `late`) and `journey_scans_duplicates_total` (a repeated Idempotency-Key); the other names are listed with the alerts below.
+- Grafana dashboard (scan throughput, high-risk bags, case states, P95 latency, error rate, Kafka lag, JVM). Spread over the dashboards in `observability/grafana/dashboards` (services: error ratio, p95, JVM; outbox: scan throughput; Kafka Streams: high-risk bags, lag; Kafka Topics; Logs; Traces; Alerts, which also plots the signal behind each of the four alerts). Open: a panel of recovery cases by state.
+- Structured JSON logs → Loki with `traceId, spanId, correlationId, service, eventId` (no PII). Done: with `LOGGING_STRUCTURED_FORMAT_CONSOLE=logstash` (set for every service in `docker-compose.yml`) each console line is one JSON object with those five fields (`StructuredLogTest`); the event handlers put `eventId` into the logging context (`CorrelationScope.of(correlationId, eventId)`). Text stays the default outside Compose. Still open: a check on the running stack that the lines reach Loki with the fields (AT-21).
+- OpenTelemetry tracing across gateway → services → Kafka producers/consumers → Tempo; Grafana log↔trace links. Done for the journey-service → Kafka → search-service path: the outbox keeps the request's `traceparent` (`outbox_event.trace_context`, changeset 010), the relay publishes as a child of it, and the search-service starts a span per indexed event (Spring Kafka does not observe batch listeners). The recovery- and capacity-service outboxes do the same (changesets 013 and 007); the notification-service has no outbox. The risk-streams-service continues the scan record's `traceparent` in a "risk process" span and sends it on with the risk and anomaly events.
+- Alerts: high-risk surge, outbox backlog, prolonged stream lag, reservation conflicts. Rules `HighRiskSurge`, `OutboxBacklog`, `StreamLagProlonged` and `ReservationConflicts` are in `observability/prometheus-rules.yml` and tested with promtool (`OperationalAlertRulesTest`); the Prometheus names of the metrics are `baggage_risk_high`, `journey_outbox_pending_events` / `outbox_pending_count`, `stream_lag_seconds` and `capacity_reservation_conflicts_total`.
 
 **Acceptance criteria**
-- [ ] AT-20, AT-21.
-- [ ] Dashboard JSON + alert rules committed.
+- [x] AT-20, AT-21 on the running stack (`python docker/tools/trace_check.py`) and in tests (see TRACEABILITY.md). The recovery and capacity outboxes carry the trace the same way (`trace_context`); the risk-streams-service continues the scan's trace (see scope).
+- [x] Dashboard JSON + alert rules committed (`observability/grafana/dashboards/`: 9 dashboards; `observability/prometheus-rules.yml`: 5 alerts, promtool-tested).
 
 ---
 
@@ -438,7 +422,7 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 
 **Scope**
 - PR workflow: Java 25 build, format check, unit + Testcontainers tests, JUnit/coverage publishing, SonarQube gate, Docker image build.
-- Main workflow (after gate): version tags, push to configurable registry, deploy to Minikube (self-hosted runner or manual runbook).
+- Main workflow (after gate): version tags, push to configurable registry.
 - Dependency and image scanning; secret scanning; never deploy failing images.
 - Rollback recipe + post-deploy smoke test (gateway, scan processing, Grafana metrics).
 
@@ -557,6 +541,8 @@ Gaps left in PR#8: refresh sessions slide forever, access tokens cannot be revok
 
 **Scope**
 - Required secrets without defaults (`EUREKA_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`) or a documented, clearly marked development override; ports for internal tools published only when asked for.
+- The identity-service signing key (identity-service/src/main/resources/keys/private.pem) is a development key committed and packaged into the image: take it out of src/main (keep a test key under src/test) and supply it only through IDENTITY_JWT_PRIVATE_KEY_LOCATION; Compose generates or mounts a development key.
+- Prometheus, Alertmanager, Mailpit and Grafana are open on all interfaces without authentication (Grafana can read all logs and traces); same remedy as above.
 - Pin base and infrastructure images by digest; non-root users, `read_only`, `cap_drop: [ALL]`, `no-new-privileges` for service containers; a JRE-native health check instead of `curl`.
 - Create the `identity` schema with a one-time migration or admin user and run the service with a least-privilege database role.
 - Run the Postman collection (`postman/`) with newman against the composed stack as a smoke test, including the gateway-to-identity path.

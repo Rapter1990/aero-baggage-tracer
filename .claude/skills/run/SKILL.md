@@ -1,6 +1,6 @@
 ---
 name: run
-description: Start the AeroTrace stack (Docker Compose, later Minikube) and confirm services are healthy, so a change can be seen working.
+description: Start the AeroTrace stack (Docker Compose) and confirm services are healthy, so a change can be seen working.
 ---
 
 1. From the repository root run `docker compose up -d`. It builds the images from the working tree (no local Maven build is needed). The stack uses the same container names as `docker-compose-local.yml`, so that one has to be stopped first (`docker compose -f docker-compose-local.yml down`); ask before stopping containers you did not start.

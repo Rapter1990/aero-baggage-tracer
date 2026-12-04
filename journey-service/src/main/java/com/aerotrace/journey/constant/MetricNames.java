@@ -8,6 +8,13 @@ import lombok.NoArgsConstructor;
 public final class MetricNames {
 
   public static final String SCANS_INGESTED = "journey.scans.ingested";
+
+  /**
+   * A scan answered from an earlier one with the same Idempotency-Key (Prometheus:
+   * journey_scans_duplicates_total).
+   */
+  public static final String SCANS_DUPLICATES = "journey.scans.duplicates";
+
   public static final String OUTBOX_PUBLISHED = "journey.outbox.published";
   public static final String OUTBOX_FAILED = "journey.outbox.failed";
   public static final String OUTBOX_PARKED = "journey.outbox.parked";

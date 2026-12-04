@@ -4,7 +4,7 @@ import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.cloud.config.server.EnableConfigServer;
 
-/** Centralized, profile-based configuration (dev, compose, k8s) served from a native backend. */
+/** Centralized, profile-based configuration (dev, compose) served from a native backend. */
 @SpringBootApplication
 @EnableConfigServer
 public class ConfigServerApplication {

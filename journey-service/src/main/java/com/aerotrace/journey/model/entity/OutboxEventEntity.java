@@ -46,11 +46,21 @@ public class OutboxEventEntity {
   @Column(name = "parked_at")
   private Instant parkedAt;
 
+  /** W3C traceparent of the request that stored the event; null for rows from before #19. */
+  @Column(name = "trace_context", updatable = false, length = 128)
+  private String traceContext;
+
   public OutboxEventEntity(String topic, String messageKey, String payload, Instant createdAt) {
     this.topic = topic;
     this.messageKey = messageKey;
     this.payload = payload;
     this.createdAt = createdAt;
+  }
+
+  public OutboxEventEntity(
+      String topic, String messageKey, String payload, Instant createdAt, String traceContext) {
+    this(topic, messageKey, payload, createdAt);
+    this.traceContext = traceContext;
   }
 
   /** The broker acknowledged the event. */

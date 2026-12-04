@@ -25,7 +25,7 @@ Source: AeroTrace Senior Java Microservices Case Study, section 18.
 | AT-19 | Take Redis offline and verify no incorrect capacity reservation. | BR-04 |
 | AT-20 | Propagate a trace through gateway, journey-service and Kafka consumer into Tempo. | |
 | AT-21 | Collect a service log in Loki and correlate it to the matching Tempo trace. | |
-| AT-22 | Restart a Minikube pod without losing committed recovery state. | |
+| AT-22 | Restart a service container without losing committed recovery state. | |
 | AT-23 | Fail SonarQube quality gate and confirm no image deployment occurs. | |
 | AT-24 | Demonstrate deployment rollback and gateway smoke tests. | |
 

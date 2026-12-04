@@ -1,4 +1,4 @@
-# Shared by every service and every profile. No secrets here: use env vars / K8s Secrets.
+# Shared by every service and every profile. No secrets here: use env vars.
 aerotrace:
   risk:
     # Default risk threshold in minutes. Per-airport overrides (airport-thresholds.<IATA>) and the
