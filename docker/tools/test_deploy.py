@@ -40,7 +40,7 @@ class DeployTest(unittest.TestCase):
         return check
 
     def test_deploys_the_tag_from_the_registry_without_building(self):
-        result = deploy.deploy("1.2", "ghcr.io/acme", None, self.compose, self.smoke_ok)
+        result = deploy.deploy("1.2", "acme", None, self.compose, self.smoke_ok)
         self.assertEqual(result, 0)
         tag, command = self.compose.calls[0]
         self.assertEqual(tag, "1.2")
@@ -56,14 +56,14 @@ class DeployTest(unittest.TestCase):
             seen.update(env)
             return 0
 
-        deploy.deploy("1.2", "ghcr.io/acme", None, compose, self.smoke_ok)
-        self.assertEqual(seen["REGISTRY"], "ghcr.io/acme")
+        deploy.deploy("1.2", "acme", None, compose, self.smoke_ok)
+        self.assertEqual(seen["REGISTRY"], "acme")
         self.assertEqual(seen["TAG"], "1.2")
         self.assertEqual(seen["AEROTRACE_PULL_POLICY"], "always")
 
     def test_AT_24_a_failed_smoke_test_rolls_back_to_the_previous_tag(self):
         result = deploy.deploy(
-            "1.3", "ghcr.io/acme", "1.2", self.compose, self.smoke_fails_for("1.3")
+            "1.3", "acme", "1.2", self.compose, self.smoke_fails_for("1.3")
         )
         self.assertEqual(result, 1)
         self.assertEqual([tag for tag, _ in self.compose.calls], ["1.3", "1.2"])
@@ -74,11 +74,11 @@ class DeployTest(unittest.TestCase):
             raise smoke.SmokeFailure("down")
 
         with self.assertRaises(deploy.RollbackFailed):
-            deploy.deploy("1.3", "ghcr.io/acme", "1.2", self.compose, always_fails)
+            deploy.deploy("1.3", "acme", "1.2", self.compose, always_fails)
 
     def test_a_failed_smoke_test_without_a_previous_tag_just_fails(self):
         result = deploy.deploy(
-            "1.0", "ghcr.io/acme", None, self.compose, self.smoke_fails_for("1.0")
+            "1.0", "acme", None, self.compose, self.smoke_fails_for("1.0")
         )
         self.assertEqual(result, 1)
         self.assertEqual([tag for tag, _ in self.compose.calls], ["1.0"])
@@ -90,13 +90,13 @@ class DeployTest(unittest.TestCase):
             calls.append(env["TAG"])
             return 1 if env["TAG"] == "1.3" else 0
 
-        result = deploy.deploy("1.3", "ghcr.io/acme", "1.2", compose, self.smoke_ok)
+        result = deploy.deploy("1.3", "acme", "1.2", compose, self.smoke_ok)
         self.assertEqual(result, 1)
         self.assertEqual(calls, ["1.3", "1.2"])
 
     def test_AT_24_the_drill_fails_the_new_tag_on_purpose(self):
         result = deploy.deploy(
-            "1.3", "ghcr.io/acme", "1.2", self.compose, self.smoke_ok, drill=True
+            "1.3", "acme", "1.2", self.compose, self.smoke_ok, drill=True
         )
         self.assertEqual(result, 1)
         self.assertEqual([tag for tag, _ in self.compose.calls], ["1.3", "1.2"])
@@ -108,7 +108,7 @@ class DeployTest(unittest.TestCase):
             if self.compose.calls[-1][0] == "1.3":
                 raise KeyError("latestState")
 
-        result = deploy.deploy("1.3", "ghcr.io/acme", "1.2", self.compose, crashes)
+        result = deploy.deploy("1.3", "acme", "1.2", self.compose, crashes)
         self.assertEqual(result, 1)
         self.assertEqual([tag for tag, _ in self.compose.calls], ["1.3", "1.2"])
 
@@ -117,7 +117,7 @@ class DeployTest(unittest.TestCase):
             raise FileNotFoundError("docker")
 
         self.assertEqual(
-            deploy.deploy("1.3", "ghcr.io/acme", None, no_docker, self.smoke_ok), 1
+            deploy.deploy("1.3", "acme", None, no_docker, self.smoke_ok), 1
         )
 
     def test_main_exits_2_when_the_rollback_target_is_not_healthy_either(self):
@@ -130,7 +130,7 @@ class DeployTest(unittest.TestCase):
         smoke.run_smoke = down
         try:
             code = deploy.main(
-                ["deploy", "--registry", "ghcr.io/acme", "--tag", "1.3", "--previous-tag", "1.2"]
+                ["deploy", "--registry", "acme", "--tag", "1.3", "--previous-tag", "1.2"]
             )
         finally:
             deploy.compose_up, smoke.run_smoke = original
@@ -149,17 +149,17 @@ class DeployTest(unittest.TestCase):
 
     def test_rollback_command_redeploys_the_given_tag(self):
         self.assertEqual(
-            deploy.rollback("1.2", "ghcr.io/acme", self.compose, self.smoke_ok), 0
+            deploy.rollback("1.2", "acme", self.compose, self.smoke_ok), 0
         )
         self.assertEqual([tag for tag, _ in self.compose.calls], ["1.2"])
 
     def test_rejects_a_tag_that_is_not_a_plain_version(self):
         for bad in ("", "1.2; rm -rf /", "$(id)", "a b", "../x", "1.2" + chr(10)):
             with self.assertRaises(ValueError, msg=bad):
-                deploy.deploy(bad, "ghcr.io/acme", None, self.compose, self.smoke_ok)
+                deploy.deploy(bad, "acme", None, self.compose, self.smoke_ok)
 
     def test_rejects_a_registry_with_a_scheme_or_spaces(self):
-        for bad in ("", "https://ghcr.io/acme", "ghcr.io/ac me"):
+        for bad in ("", "https://docker.io/acme", "ac me", "Acme"):
             with self.assertRaises(ValueError, msg=bad):
                 deploy.deploy("1.2", bad, None, self.compose, self.smoke_ok)
 
@@ -189,17 +189,16 @@ class ValidateReleaseTest(unittest.TestCase):
     def test_accepts_plain_values(self):
         import validate_release
 
-        self.assertEqual(validate_release.problems("0.0.1.7", "0.0.1.6", "ghcr.io/acme"), [])
-        self.assertEqual(validate_release.problems("0.0.1.7-r2", "", "ghcr.io/acme"), [])
+        self.assertEqual(validate_release.problems("0.0.1.7", "0.0.1.6"), [])
+        self.assertEqual(validate_release.problems("0.0.1.7-r2", ""), [])
 
-    def test_refuses_newlines_injected_outputs_and_other_registries(self):
+    def test_refuses_newlines_and_odd_characters(self):
         import validate_release
 
         for args in (
-            ("1.0\nregistry=docker.io/evil", "", "ghcr.io/acme"),
-            ("1.0", "1.0\n", "ghcr.io/acme"),
-            ("1.0", "", "docker.io/acme"),
-            ("1.0", "", "ghcr.io/acme\nx"),
-            ("", "", "ghcr.io/acme"),
+            ("1.0" + chr(10) + "registry=evil", ""),
+            ("1.0", "1.0" + chr(10)),
+            ("1.0; id", ""),
+            ("", ""),
         ):
             self.assertTrue(validate_release.problems(*args), args)

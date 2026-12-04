@@ -1,13 +1,16 @@
 name: AeroTrace CI/CD
 
 # Pull requests to main: verify (format, tests, coverage, SonarQube gate), scans, image builds. Nothing is published.
-# Pushes to main: the same, then version, publish to ghcr.io, deploy the tag, smoke test, roll back on failure.
+# Pushes to main: the same, then version, publish to Docker Hub, deploy the tag, smoke test, roll back on failure.
 #
 # AT-23: publish, deploy, release-tag and promote all need `verify`, `scan` and `images`, with no
 # always(): a failed quality gate leaves them skipped, so no image is pushed. Run this workflow by
 # hand on main with "simulate_gate_failure" ticked to see exactly that.
 # AT-24: deploy runs docker/tools/deploy.py: smoke test, and on failure a rollback to the previous
 # release tag. Tick "rollback_drill" to fail the new tag on purpose and watch the rollback.
+#
+# Secrets: DOCKERHUB_USERNAME and DOCKER_PASSWORD (the images go to Docker Hub as <user>/aerotrace-<service>)
+# and AERO_BAGGAGE_TRACER_GITHUB_TOKEN (creates the release tag). Nothing else is needed.
 #
 # SonarQube runs as a container on the runner (docker-compose-local.yml, service `sonarqube`), so the
 # gate needs no external server and no stored token: the admin password and the analysis token are
@@ -366,7 +369,6 @@ jobs:
     outputs:
       tag: ${{ steps.v.outputs.tag }}
       previous: ${{ steps.v.outputs.previous }}
-      registry: ${{ steps.v.outputs.registry }}
       sha: ${{ steps.v.outputs.sha }}
 
     steps:
@@ -375,10 +377,8 @@ jobs:
         with:
           fetch-depth: 0 # the release tags are needed to find the previous one
 
-      - name: Work out the release tag, the previous one and the registry
+      - name: Work out the release tag and the previous one
         id: v
-        env:
-          REGISTRY_VAR: ${{ vars.REGISTRY }}
         run: |
           base=$(python3 -c "import xml.etree.ElementTree as E; n={'m':'http://maven.apache.org/POM/4.0.0'}; print(E.parse('pom.xml').getroot().find('m:version',n).text)")
           base=${base%-SNAPSHOT}
@@ -386,16 +386,14 @@ jobs:
           # "Re-run jobs" keeps the run number: never overwrite the images of an earlier attempt.
           if [ "${GITHUB_RUN_ATTEMPT}" -gt 1 ]; then tag="${tag}-r${GITHUB_RUN_ATTEMPT}"; fi
           previous=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
-          registry=${REGISTRY_VAR:-ghcr.io/${GITHUB_REPOSITORY_OWNER,,}}
-          # The values go to later jobs: refuse anything but plain tags and a ghcr.io path (no newlines).
-          python3 docker/tools/validate_release.py "$tag" "${previous#v}" "$registry"
+          # The values go to later jobs: refuse anything but plain tags (no newlines).
+          python3 docker/tools/validate_release.py "$tag" "${previous#v}"
           {
             echo "tag=${tag}"
             echo "previous=${previous#v}"
-            echo "registry=${registry}"
             echo "sha=${GITHUB_SHA::7}"
           } >> "$GITHUB_OUTPUT"
-          echo "Release ${tag} (previous: ${previous:-none}) to ${registry}" >> "$GITHUB_STEP_SUMMARY"
+          echo "Release ${tag} (previous: ${previous:-none})" >> "$GITHUB_STEP_SUMMARY"
 
   publish:
     name: Publish - ${{ matrix.service }}
@@ -405,7 +403,6 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      packages: write
 
     strategy:
       fail-fast: true
@@ -429,12 +426,11 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Login to GitHub Container Registry
+      - name: Login to Docker Hub
         uses: docker/login-action@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
 
       # Versioned tags only: `latest` moves after a good deploy (job promote). No build cache: the
       # cache is written by the images job, which runs third-party scan actions.
@@ -445,8 +441,8 @@ jobs:
           file: ./${{ matrix.service }}/Dockerfile
           push: true
           tags: |
-            ${{ needs.version.outputs.registry }}/aerotrace-${{ matrix.service }}:${{ needs.version.outputs.tag }}
-            ${{ needs.version.outputs.registry }}/aerotrace-${{ matrix.service }}:sha-${{ needs.version.outputs.sha }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/aerotrace-${{ matrix.service }}:${{ needs.version.outputs.tag }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/aerotrace-${{ matrix.service }}:sha-${{ needs.version.outputs.sha }}
 
   deploy:
     name: Deploy, smoke test, roll back on failure
@@ -456,7 +452,6 @@ jobs:
     timeout-minutes: 60
     permissions:
       contents: read
-      packages: read
 
     steps:
       - name: Checkout
@@ -470,16 +465,15 @@ jobs:
         with:
           python-version: "3.13"
 
-      - name: Login to GitHub Container Registry
+      - name: Login to Docker Hub
         uses: docker/login-action@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Deploy the tag, smoke test it, roll back to the previous tag on failure
         env:
-          REGISTRY: ${{ needs.version.outputs.registry }}
+          REGISTRY: ${{ secrets.DOCKERHUB_USERNAME }}
           TAG: ${{ needs.version.outputs.tag }}
           PREVIOUS: ${{ needs.version.outputs.previous }}
           DRILL: ${{ inputs.rollback_drill }}
@@ -496,12 +490,12 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
-      contents: write
+      contents: read # the write access is the token's own scope (AERO_BAGGAGE_TRACER_GITHUB_TOKEN)
 
     steps:
       - name: Create the release tag (only after a good deploy)
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.AERO_BAGGAGE_TRACER_GITHUB_TOKEN }}
           TAG: ${{ needs.version.outputs.tag }}
         run: |
           gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" \
@@ -514,7 +508,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write
 
     strategy:
       matrix:
@@ -534,15 +527,14 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Login to GitHub Container Registry
+      - name: Login to Docker Hub
         uses: docker/login-action@v3
         with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
 
       - name: Move latest to the released tag
         env:
-          IMAGE: ${{ needs.version.outputs.registry }}/aerotrace-${{ matrix.service }}
+          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/aerotrace-${{ matrix.service }}
           TAG: ${{ needs.version.outputs.tag }}
         run: docker buildx imagetools create --tag "${IMAGE}:latest" "${IMAGE}:${TAG}"

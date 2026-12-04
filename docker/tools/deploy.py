@@ -1,7 +1,7 @@
 """Deploys a published image tag with Docker Compose, smoke tests it and rolls back if it fails.
 
-    python docker/tools/deploy.py deploy   --registry ghcr.io/owner --tag 0.0.1.7 [--previous-tag 0.0.1.6]
-    python docker/tools/deploy.py rollback --registry ghcr.io/owner --tag 0.0.1.6
+    python docker/tools/deploy.py deploy   --registry <docker hub user> --tag 0.0.1.7 [--previous-tag 0.0.1.6]
+    python docker/tools/deploy.py rollback --registry <docker hub user> --tag 0.0.1.6
 
 `deploy` starts the AeroTrace services from the images of the tag (no build), waits until Compose
 reports them healthy and runs smoke.py. If that fails and --previous-tag is given, it redeploys that

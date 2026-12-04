@@ -26,15 +26,25 @@ then open http://localhost:9000 (first login `admin` / `admin`; SonarQube asks f
 
 ## Settings
 
-None are required. Optional: the repository variable `REGISTRY` (default `ghcr.io/<repository owner>`; must stay on `ghcr.io`, the login uses `GITHUB_TOKEN`). Images are `<REGISTRY>/aerotrace-<service>:<tag>`, the names `docker-compose.yml` already uses. Only `GITHUB_TOKEN` is used; no credential is in the repository.
+Three repository secrets, nothing else:
+
+| Secret | Used by | Meaning |
+|---|---|---|
+| `DOCKERHUB_USERNAME` | `publish`, `deploy`, `promote` | Docker Hub user. Images are `<user>/aerotrace-<service>:<tag>` |
+| `DOCKER_PASSWORD` | the same jobs | Docker Hub password or, better, an access token with read/write scope |
+| `AERO_BAGGAGE_TRACER_GITHUB_TOKEN` | `release-tag` | A token that may create tags in this repository (a secret cannot be named `GITHUB_...`) |
+
+The built-in `GITHUB_TOKEN` is not used. No job has a write permission of its own. A secret is never passed between jobs (GitHub drops an output that holds one), so every job reads `DOCKERHUB_USERNAME` itself. Pull requests, including those from forks, need none of these: they only verify and build.
+
+To run the published images with Compose, set `REGISTRY=<Docker Hub user>` and `TAG` in `.env` (see the README); the default `REGISTRY` of `docker-compose.yml` is still `ghcr.io/rapter1990`, which CI does not publish to.
 
 ## Release flow
 
 1. `verify`, `scan`, `tooling-tests` and `images` must all succeed. Every release job `needs` them, with no `always()`: a failed gate leaves the rest skipped, so **no image is pushed or deployed (AT-23)**.
 2. `version`: tag = pom version without `-SNAPSHOT`, plus the run number (`0.0.1.7`; a re-run adds `-r2`). The previous release is the newest git tag `v*`.
-3. `publish`: pushes each image as `:<tag>` and `:sha-<commit>`. `latest` is not touched.
+3. `publish`: logs in to Docker Hub and pushes each image as `:<tag>` and `:sha-<commit>`. `latest` is not touched.
 4. `deploy`: on the runner, `docker/tools/deploy.py` starts the stack from the published tag (`docker compose up -d --no-build`, `AEROTRACE_PULL_POLICY=always`), waits for healthy, and runs `docker/tools/smoke.py`. On failure it redeploys the previous tag and smoke tests that too (**AT-24**), and the job fails.
-5. `release-tag`: only after a good deploy, creates the git tag `v<tag>` (a job that runs no project code).
+5. `release-tag`: only after a good deploy, creates the git tag `v<tag>` with `AERO_BAGGAGE_TRACER_GITHUB_TOKEN` (a job that runs no project code).
 6. `promote`: moves `latest` to the released tag.
 
 ## Smoke test (`docker/tools/smoke.py`)
@@ -47,7 +57,7 @@ None are required. Optional: the repository variable `REGISTRY` (default `ghcr.i
 
 ```powershell
 # Redeploy a previous release on any machine with the stack's Docker Compose and the registry login
-python docker/tools/deploy.py rollback --registry ghcr.io/<owner> --tag <previous tag>
+python docker/tools/deploy.py rollback --registry <docker hub user> --tag <previous tag>
 ```
 
 It starts that tag, waits for healthy and smoke tests it. Release tags are listed with `git tag --list "v*"`. Rolling back does not undo database changes: Liquibase migrations are forward-only (see [ADR 0007](adr/0007-data-migration-strategy.md)).
@@ -74,7 +84,8 @@ Actions → **AeroTrace CI/CD** → Run workflow, on `main`:
 
 Recorded from the security review; none of it can be set from the workflow files alone.
 
-- Create a GitHub Environment `production` limited to `main` (optionally with reviewers) and attach it to `publish`, `deploy`, `release-tag` and `promote`; protect `main` and the `v*` tags, and require the `ci` checks.
+- Create a GitHub Environment `production` limited to `main` (optionally with reviewers), move the three secrets into it and attach it to `publish`, `deploy`, `release-tag` and `promote`; protect `main` and the `v*` tags, and require the `ci` checks.
 - Pin every action to a full commit SHA (Dependabot, enabled in `.github/dependabot.yml`, then keeps them current). Today they are pinned to version tags.
 - Promote by digest and sign images (cosign): today `deploy` and `promote` use the tag, and the image pushed is rebuilt, not the one Trivy scanned in the `images` job.
 - Add a CODEOWNERS entry for `.github/` and `docker/tools/` so changes to the gate need review (a pull request runs its own copy of the workflow).
+- Use a Docker Hub access token for `DOCKER_PASSWORD` and a fine-grained token (contents: write on this repository only) for `AERO_BAGGAGE_TRACER_GITHUB_TOKEN`.

@@ -94,11 +94,11 @@ class WorkflowTest(unittest.TestCase):
         self.assertRegex(self.text, r"(?m)^permissions:\s*\n  contents: read\s*$")
 
     def test_write_permissions_are_per_job_and_minimal(self):
-        self.assertIn("packages: write", self.jobs["publish"])
-        self.assertIn("packages: write", self.jobs["promote"])
-        self.assertIn("contents: write", self.jobs["release-tag"])
-        for name in ("verify", "scan", "images", "version", "deploy"):
+        # Images go to Docker Hub with its own login, so no job needs write access to GitHub packages
+        # or contents: the release tag is created with the token's own scope.
+        for name in self.jobs:
             self.assertNotIn(": write", self.jobs[name], name)
+            self.assertNotIn("packages:", self.jobs[name], name)
 
     # ---- the verify job: format, tests, coverage, SonarQube gate
 
@@ -212,12 +212,14 @@ class WorkflowTest(unittest.TestCase):
 
     # ---- publishing
 
-    def test_versioned_tags_and_configurable_ghcr_registry(self):
+    def test_versioned_tags_pushed_to_docker_hub(self):
         publish = self.jobs["publish"]
-        self.assertIn("vars.REGISTRY", self.text)
+        self.assertIn("secrets.DOCKERHUB_USERNAME", publish)
+        self.assertIn("secrets.DOCKER_PASSWORD", publish)
+        self.assertNotIn("ghcr.io", self.text.replace("# ", ""))
         self.assertIn("push: true", publish)
         self.assertIn("docker/login-action", publish)
-        self.assertIn("aerotrace-${{ matrix.service }}", publish)
+        self.assertIn("/aerotrace-${{ matrix.service }}", publish)
         self.assertIn("needs.version.outputs.tag", publish)
         self.assertIn("validate_release.py", self.jobs["version"])
 
@@ -250,8 +252,18 @@ class WorkflowTest(unittest.TestCase):
 
     def test_secrets_come_from_github_secrets_only(self):
         self.assertNotRegex(self.text, r"ghp_[A-Za-z0-9]{20,}")
-        for match in re.finditer(r"secrets\.([A-Z_]+)", self.text):
-            self.assertEqual(match.group(1), "GITHUB_TOKEN")
+        allowed = {"DOCKERHUB_USERNAME", "DOCKER_PASSWORD", "AERO_BAGGAGE_TRACER_GITHUB_TOKEN"}
+        used = set(re.findall(r"secrets\.([A-Z_]+)", self.text))
+        self.assertEqual(used, allowed)
+
+    def test_the_release_tag_uses_the_project_token(self):
+        self.assertIn("secrets.AERO_BAGGAGE_TRACER_GITHUB_TOKEN", self.jobs["release-tag"])
+
+    def test_no_secret_is_passed_through_job_outputs(self):
+        # GitHub drops an output that contains a secret, so each job reads the secret itself.
+        self.assertNotIn("outputs.registry", self.text)
+        for name in ("publish", "deploy", "promote"):
+            self.assertIn("secrets.DOCKERHUB_USERNAME", self.jobs[name], name)
 
     def test_inputs_and_outputs_reach_shell_only_through_env(self):
         for name, block in self.jobs.items():
