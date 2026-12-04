@@ -185,6 +185,20 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("exit-code: 1", scan)
         self.assertIn("dependency-review-action", scan)
 
+    def test_the_secret_scan_has_one_narrow_documented_exception(self):
+        self.assertIn("trivyignores: .trivyignore.yaml", self.jobs["scan"])
+        ignore = (ROOT / ".trivyignore.yaml").read_text(encoding="utf-8")
+        entries = re.findall(r"(?m)^  - id: (\S+)", ignore)
+        self.assertEqual(entries, ["private-key"])  # one rule, nothing else
+        paths = re.findall(r'(?m)^      - "(.+)"$', ignore)
+        self.assertEqual(paths, ["identity-service/src/main/resources/keys/private.pem"])
+        for path in paths:
+            self.assertNotIn("*", path)  # an exact file, never a pattern
+            self.assertTrue((ROOT / path).is_file(), "stale exception: the file is gone")
+        self.assertIn("#27", ignore)  # it has an owner
+        self.assertIn("statement:", ignore)
+        self.assertNotIn("vulnerabilities:", ignore)  # no CVE is ignored
+
     def test_tooling_tests_run(self):
         self.assertIn("unittest discover", self.jobs["tooling-tests"])
 

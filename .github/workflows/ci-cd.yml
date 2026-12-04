@@ -291,6 +291,8 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: 1
+          # One documented exception (the development signing key, backlog #27); see the file.
+          trivyignores: .trivyignore.yaml
 
       - name: Dependency review (new vulnerable dependencies in this pull request)
         if: github.event_name == 'pull_request'
