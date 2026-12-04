@@ -427,16 +427,16 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - Rollback recipe + post-deploy smoke test (gateway, scan processing, Grafana metrics).
 
 **Design decisions**
-- One reusable `ci.yml` (called by `pr.yml` and `main.yml`); publish, deploy and promote `needs` it with no `always()`, so a failed gate skips them.
-- SonarQube host, token and project come from a secret and variables; a missing token fails the gate (fails closed). Registry is the `REGISTRY` variable, default `ghcr.io/<owner>`, with the image names `docker-compose.yml` already uses.
+- One workflow, `.github/workflows/ci-cd.yml`: `verify` (Spotless, tests once, JaCoCo, SonarQube gate), `scan`, `tooling-tests`, `images`, then the release jobs, which `need` all of them with no `always()` and run only on `main`, so a failed gate skips them.
+- SonarQube is a throw-away container on the runner (`sonarqube` in `docker-compose-local.yml`, profile `quality`); its admin password and analysis token are made per run and masked, so no Sonar secret or server is needed and the gate cannot be skipped by a missing setting. Registry is the `REGISTRY` variable, default `ghcr.io/<owner>`, with the image names `docker-compose.yml` already uses.
 - "Deployment" is the Compose stack at the published tag on the runner; rollback redeploys the previous release tag. Details: `docs/CI-CD.md`.
 
 **Acceptance criteria**
 - [x] The PR workflow runs the format check, build, unit and Testcontainers tests, coverage publishing, the SonarQube gate and the image builds; image builds wait for the gate (structure tested).
-- [x] The main workflow pushes versioned tags (`<version>.<run>`, `sha-<commit>`) to a configurable registry only after the gate; `latest` moves only after a good deploy (structure tested).
+- [x] The release jobs push versioned tags (`<version>.<run>`, `sha-<commit>`) to a configurable registry only after the gate; `latest` moves only after a good deploy (structure tested).
 - [x] Dependency, image and secret scanning fail the workflow on HIGH/CRITICAL findings.
-- [ ] AT-23: failed quality gate → no deployment. Tested by structure; still to run on GitHub: main workflow with `simulate_gate_failure` (needs the Sonar secret and variables).
-- [ ] AT-24: rollback + smoke test demonstrated. Rollback logic is unit tested; still to run on GitHub: main workflow with `rollback_drill` after a first release.
+- [ ] AT-23: failed quality gate → no deployment. Tested by structure; still to run on GitHub: run the workflow by hand on `main` with `simulate_gate_failure`.
+- [ ] AT-24: rollback + smoke test demonstrated. Rollback logic is unit tested; still to run on GitHub: run it by hand on `main` with `rollback_drill` after a first release.
 
 ---
 

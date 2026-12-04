@@ -2,30 +2,34 @@
 
 Workflows in [.github/workflows](../.github/workflows). Tests of their structure and of the deploy script: `python -m unittest discover -s docker/tools -p "test_*.py"`.
 
-| File | Runs on | What it does |
+Workflow: [.github/workflows/ci-cd.yml](../.github/workflows/ci-cd.yml), one file. On pull requests to `main` it verifies and builds; on a push to `main` (or a manual run on `main`) it also releases.
+
+| Job | Runs on | What it does |
 |---|---|---|
-| `ci.yml` | called by the two below | **quality-gate**: Java 25, `spotless:check`, `mvn verify` (unit and Testcontainers tests, JaCoCo), SonarQube with `sonar.qualitygate.wait=true`; test and coverage reports uploaded and summarised. **security-scan**: Trivy (dependencies, committed secrets), dependency review on pull requests. **tooling-tests**: the Python tests. **images**: builds the ten service images and scans each with Trivy; only after the gate |
-| `pr.yml` | pull requests to `main` | `ci.yml` only. Nothing is published |
-| `main.yml` | push to `main`, or by hand | `ci` → `version` → `publish` → `deploy` → `promote` |
+| `verify` | every run | Java 25, `spotless:check`, `mvn verify` once (unit and Testcontainers tests, JaCoCo), then starts SonarQube, analyses and waits for the quality gate (`sonar.qualitygate.wait=true`). Test, coverage and SonarQube reports are uploaded and summarised |
+| `scan` | every run | Trivy on the repository (dependencies, committed secrets, HIGH/CRITICAL fail), dependency review on pull requests |
+| `tooling-tests` | every run | The Python tests of the workflow structure and the deploy scripts |
+| `images` | every run, after `verify` | Builds the ten service images (not pushed) and scans each with Trivy |
+| `version`, `publish`, `deploy`, `release-tag`, `promote` | `main` only, after all of the above | See the release flow |
 
-## Settings to create once
+## SonarQube
 
-| Kind | Name | Meaning |
-|---|---|---|
-| Secret | `SONAR_TOKEN` | SonarQube/SonarCloud token. Without it the gate **fails**, it is never skipped (so pull requests from forks fail too) |
-| Variable | `SONAR_HOST_URL` | e.g. `https://sonarcloud.io` or your server |
-| Variable | `SONAR_PROJECT_KEY`, `SONAR_ORGANIZATION` | Optional; SonarCloud needs both |
-| Variable | `REGISTRY` | Optional; default `ghcr.io/<repository owner>`; must stay on `ghcr.io` (the login uses `GITHUB_TOKEN`). Images are `<REGISTRY>/aerotrace-<service>:<tag>`, the names `docker-compose.yml` already uses |
+It is not an external service. `verify` starts the `sonarqube` service of `docker-compose-local.yml` (profile `quality`, embedded database, no volume) on the runner, replaces the default admin password with a random one made for the run, creates an analysis token, and passes it to the scanner as `SONAR_TOKEN` in the environment. Both are masked in the log and gone with the runner. The tests run before SonarQube starts and before the token exists, so no test can read it. Because nothing is configured outside the job, the gate cannot be skipped by a missing secret, and pull requests from forks run it too.
 
-Only GitHub secrets are used; no credential is in the repository.
+For a local look: `docker compose -f docker-compose-local.yml up -d sonarqube`, then http://localhost:9000 (first login `admin` / `admin`).
 
-## Release flow (`main.yml`)
+## Settings
 
-1. `ci` must succeed. Everything below `needs` it, with no `always()`: a failed gate leaves the rest skipped, so **no image is pushed or deployed (AT-23)**.
-2. `version`: tag = pom version without `-SNAPSHOT`, plus the run number (`0.0.1.7`). The previous release is the newest git tag `v*`.
+None are required. Optional: the repository variable `REGISTRY` (default `ghcr.io/<repository owner>`; must stay on `ghcr.io`, the login uses `GITHUB_TOKEN`). Images are `<REGISTRY>/aerotrace-<service>:<tag>`, the names `docker-compose.yml` already uses. Only `GITHUB_TOKEN` is used; no credential is in the repository.
+
+## Release flow
+
+1. `verify`, `scan`, `tooling-tests` and `images` must all succeed. Every release job `needs` them, with no `always()`: a failed gate leaves the rest skipped, so **no image is pushed or deployed (AT-23)**.
+2. `version`: tag = pom version without `-SNAPSHOT`, plus the run number (`0.0.1.7`; a re-run adds `-r2`). The previous release is the newest git tag `v*`.
 3. `publish`: pushes each image as `:<tag>` and `:sha-<commit>`. `latest` is not touched.
-4. `deploy`: on the runner, `docker/tools/deploy.py` starts the stack from the published tag (`docker compose up -d --no-build`, `AEROTRACE_PULL_POLICY=always`), waits for healthy, and runs `docker/tools/smoke.py`. On failure it redeploys the previous tag and smoke tests that too (**AT-24**), and the job fails. Only after a good deploy is the git tag `v<tag>` pushed.
-5. `promote`: moves `latest` to the released tag.
+4. `deploy`: on the runner, `docker/tools/deploy.py` starts the stack from the published tag (`docker compose up -d --no-build`, `AEROTRACE_PULL_POLICY=always`), waits for healthy, and runs `docker/tools/smoke.py`. On failure it redeploys the previous tag and smoke tests that too (**AT-24**), and the job fails.
+5. `release-tag`: only after a good deploy, creates the git tag `v<tag>` (a job that runs no project code).
+6. `promote`: moves `latest` to the released tag.
 
 ## Smoke test (`docker/tools/smoke.py`)
 
@@ -44,13 +48,14 @@ It starts that tag, waits for healthy and smoke tests it. Release tags are liste
 
 ## Demonstrating AT-23 and AT-24
 
-Actions → **main** → Run workflow:
+Actions → **AeroTrace CI/CD** → Run workflow, on `main`:
 
 - **simulate_gate_failure**: the `quality-gate` job fails on purpose; `publish`, `deploy` and `promote` show *skipped*; the registry has no new tag. That run is the AT-23 evidence.
 - **rollback_drill**: the new tag is deployed, then treated as failed; the previous tag is redeployed and smoke tested. That run is the AT-24 evidence. It needs an earlier release tag, so run the workflow once normally first.
 
 ## Limits
 
+- The SonarQube container is the Community Build with an embedded database: fine for a throw-away gate, not for keeping history across runs. Its quality gate is the default one ("Sonar way").
 - Trivy reads the dependencies declared in the POMs, not a resolved dependency tree; SonarQube and the dependency review cover the rest.
 - The "deployment" is the Compose stack on the runner: Docker Compose is the only runtime of this project. The whole stack is heavy for a hosted runner (memory); if it does not fit, use a larger runner for the `deploy` job.
 - Actions are pinned to version tags, not commit SHAs.
@@ -65,6 +70,5 @@ Recorded from the security review; none of it can be set from the workflow files
 
 - Create a GitHub Environment `production` limited to `main` (optionally with reviewers) and attach it to `publish`, `deploy`, `release-tag` and `promote`; protect `main` and the `v*` tags, and require the `ci` checks.
 - Pin every action to a full commit SHA (Dependabot, enabled in `.github/dependabot.yml`, then keeps them current). Today they are pinned to version tags.
-- Promote by digest and sign images (cosign): today `deploy` and `promote` use the tag, and the image pushed is rebuilt, not the one Trivy scanned in `ci.yml`.
+- Promote by digest and sign images (cosign): today `deploy` and `promote` use the tag, and the image pushed is rebuilt, not the one Trivy scanned in the `images` job.
 - Add a CODEOWNERS entry for `.github/` and `docker/tools/` so changes to the gate need review (a pull request runs its own copy of the workflow).
-- Use a project-scoped Sonar token.

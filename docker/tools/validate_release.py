@@ -2,7 +2,7 @@
 
     python docker/tools/validate_release.py <tag> <previous tag or ""> <registry>
 
-Used by the version job of main.yml before the values reach later jobs. Exit code 1 on a bad value.
+Used by the version job of ci-cd.yml before the values reach later jobs. Exit code 1 on a bad value.
 """
 
 import re

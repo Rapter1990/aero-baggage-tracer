@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github" / "workflows"
 
 
-def read(name):
+def read(name="ci-cd.yml"):
     return (WORKFLOWS / name).read_text(encoding="utf-8")
 
 
@@ -58,143 +58,170 @@ def ancestors(all_jobs, name, seen=None):
     return seen
 
 
-class CiWorkflowTest(unittest.TestCase):
+SERVICES = (
+    "api-gateway",
+    "identity-service",
+    "journey-service",
+    "risk-streams-service",
+    "recovery-service",
+    "capacity-service",
+    "search-service",
+    "notification-service",
+    "discovery-server",
+    "config-server",
+)
+RELEASE_JOBS = ("version", "publish", "deploy", "release-tag", "promote")
+GATE_JOBS = {"verify", "scan", "tooling-tests", "images"}
+
+
+class WorkflowTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.text = read("ci.yml")
+        cls.text = read()
         cls.jobs = jobs(cls.text)
 
-    def test_is_reusable_and_runs_on_pull_requests(self):
-        self.assertIn("workflow_call:", self.text)
-        self.assertIn("simulate_gate_failure", self.text)
-        pr = read("pr.yml")
-        self.assertIn("pull_request:", pr)
-        self.assertIn("./.github/workflows/ci.yml", pr)
+    # ---- triggers and permissions
+
+    def test_runs_on_pull_requests_main_pushes_and_by_hand(self):
+        self.assertRegex(self.text, r"push:\s*\n\s+branches:\s*\n\s+- main")
+        self.assertRegex(self.text, r"pull_request:\s*\n\s+branches:\s*\n\s+- main")
+        self.assertIn("workflow_dispatch:", self.text)
 
     def test_never_uses_pull_request_target(self):
-        for name in ("ci.yml", "pr.yml", "main.yml"):
-            self.assertNotIn("pull_request_target", read(name), name)
+        self.assertNotIn("pull_request_target", self.text)
 
-    def test_quality_gate_builds_formats_tests_and_waits_for_sonar(self):
-        gate = self.jobs["quality-gate"]
-        self.assertIn("java-version: 25", gate)
-        self.assertIn("spotless:check", gate)
-        self.assertIn("verify", gate)
-        self.assertIn("sonar-maven-plugin", gate)
-        self.assertIn("-Dsonar.qualitygate.wait=true", gate)
-        self.assertIn("SONAR_TOKEN", gate)
+    def test_permissions_are_read_only_by_default(self):
+        self.assertRegex(self.text, r"(?m)^permissions:\s*\n  contents: read\s*$")
 
-    def test_the_sonar_token_is_not_visible_to_the_tests(self):
-        gate = self.jobs["quality-gate"]
-        tests_step = gate.split("Build, unit and integration tests")[1].split("SonarQube analysis")[0]
-        self.assertNotIn("SONAR_TOKEN", tests_step)
+    def test_write_permissions_are_per_job_and_minimal(self):
+        self.assertIn("packages: write", self.jobs["publish"])
+        self.assertIn("packages: write", self.jobs["promote"])
+        self.assertIn("contents: write", self.jobs["release-tag"])
+        for name in ("verify", "scan", "images", "version", "deploy"):
+            self.assertNotIn(": write", self.jobs[name], name)
 
-    def test_quality_gate_fails_closed(self):
-        gate = self.jobs["quality-gate"]
-        self.assertNotIn("continue-on-error", gate)
-        # A missing token must fail the job, not skip the analysis.
-        self.assertRegex(gate, r"SONAR_TOKEN.*\n(?:.*\n)*?.*exit 1")
+    # ---- the verify job: format, tests, coverage, SonarQube gate
 
-    def test_quality_gate_can_be_made_to_fail_on_purpose(self):
-        gate = self.jobs["quality-gate"]
-        self.assertIn("inputs.simulate_gate_failure", gate)
+    def test_verify_formats_tests_and_runs_the_sonar_gate(self):
+        verify = self.jobs["verify"]
+        self.assertIn("java-version: '25'", verify)
+        self.assertIn("spotless:check", verify)
+        self.assertIn("mvn -B -ntp verify", verify)
+        self.assertIn("sonar-maven-plugin", verify)
+        self.assertIn("-Dsonar.qualitygate.wait=true", verify)
+        self.assertNotIn("continue-on-error", verify)
 
-    def test_publishes_test_and_coverage_reports(self):
-        gate = self.jobs["quality-gate"]
-        self.assertIn("upload-artifact", gate)
-        self.assertIn("surefire-reports", gate)
-        self.assertIn("failsafe-reports", gate)
-        self.assertIn("jacoco", gate)
-        self.assertIn("GITHUB_STEP_SUMMARY", gate)
+    def test_sonarqube_runs_as_a_container_not_an_external_server(self):
+        verify = self.jobs["verify"]
+        self.assertIn("docker compose -f docker-compose-local.yml up -d sonarqube", verify)
+        self.assertIn("SONAR_URL: http://localhost:9000", self.text)
+        self.assertNotIn("secrets.SONAR", self.text)
+        compose = (ROOT / "docker-compose-local.yml").read_text(encoding="utf-8")
+        self.assertRegex(compose, r"(?m)^  sonarqube:\s*$")
 
-    def test_images_are_built_and_scanned_only_after_the_gate(self):
-        images = self.jobs["images"]
-        self.assertIn("quality-gate", needs(images))
-        for service in (
-            "api-gateway",
-            "identity-service",
-            "journey-service",
-            "risk-streams-service",
-            "recovery-service",
-            "capacity-service",
-            "search-service",
-            "notification-service",
-            "discovery-server",
-            "config-server",
-        ):
-            self.assertIn(service, images)
-        self.assertIn("trivy", images.lower())
-        self.assertIn("exit-code: 1", images)
+    def test_the_tests_run_once_before_sonarqube_exists(self):
+        verify = self.jobs["verify"]
+        self.assertEqual(verify.count("mvn -B -ntp verify"), 1)
+        self.assertLess(verify.index("mvn -B -ntp verify"), verify.index("up -d sonarqube"))
+
+    def test_the_sonar_password_and_token_are_made_per_run_and_masked(self):
+        verify = self.jobs["verify"]
+        self.assertIn("openssl rand", verify)
+        self.assertEqual(verify.count("::add-mask::"), 2)
+        self.assertNotRegex(verify, r"password=[A-Za-z0-9!]{8,}\"?\s")  # no literal password
+        self.assertNotIn("-Dsonar.token", verify)  # the scanner reads SONAR_TOKEN from the environment
+
+    def test_the_gate_cannot_be_skipped_by_a_missing_setting(self):
+        # The server is made in the job, so there is nothing to be missing: the Sonar steps have
+        # no `if:` other than the result export, which runs after the gate.
+        verify = self.jobs["verify"]
+        gate = verify.split("name: SonarQube analysis and quality gate")[1].split("- name:")[0]
+        self.assertNotIn("if:", gate)
+
+    def test_the_gate_can_be_made_to_fail_on_purpose(self):
+        self.assertIn("inputs.simulate_gate_failure", self.jobs["verify"])
+
+    def test_publishes_test_coverage_and_sonar_reports(self):
+        verify = self.jobs["verify"]
+        self.assertIn("upload-artifact", verify)
+        self.assertIn("surefire-reports", verify)
+        self.assertIn("failsafe-reports", verify)
+        self.assertIn("jacoco", verify)
+        self.assertIn("sonarqube-results", verify)
+        self.assertIn("GITHUB_STEP_SUMMARY", verify)
+
+    def test_sonarqube_is_stopped_even_when_the_gate_fails(self):
+        self.assertRegex(self.jobs["verify"], r"if: always\(\)\s*\n\s+run: docker compose -f docker-compose-local.yml down -v")
+
+    # ---- scans, tooling tests, image builds
 
     def test_dependency_and_secret_scanning(self):
-        scan = self.jobs["security-scan"]
+        scan = self.jobs["scan"]
         self.assertIn("trivy", scan.lower())
-        self.assertIn("vuln", scan)
-        self.assertIn("secret", scan)
+        self.assertIn("vuln,secret", scan)
         self.assertIn("exit-code: 1", scan)
         self.assertIn("dependency-review-action", scan)
 
     def test_tooling_tests_run(self):
         self.assertIn("unittest discover", self.jobs["tooling-tests"])
 
-    def test_permissions_are_read_only_by_default(self):
-        self.assertRegex(self.text, r"(?m)^permissions:\s*\n  contents: read\s*$")
-        self.assertNotIn("contents: write", self.text)
-        self.assertNotIn("packages: write", self.text)
+    def test_images_are_built_and_scanned_only_after_the_gate(self):
+        images = self.jobs["images"]
+        self.assertIn("verify", needs(images))
+        for service in SERVICES:
+            self.assertIn(service, images)
+        self.assertIn("push: false", images)
+        self.assertIn("trivy", images.lower())
+        self.assertIn("exit-code: 1", images)
 
+    # ---- AT-23: nothing is published or deployed unless everything passed
 
-class MainWorkflowTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls):
-        cls.text = read("main.yml")
-        cls.jobs = jobs(cls.text)
+    def test_AT_23_every_release_job_depends_on_the_whole_gate(self):
+        for name in RELEASE_JOBS:
+            self.assertTrue(GATE_JOBS <= ancestors(self.jobs, name), f"{name} must follow the gate")
 
-    def test_runs_on_main_and_by_hand(self):
-        self.assertRegex(self.text, r"push:\s*\n\s+branches:\s*\[main\]")
-        self.assertIn("workflow_dispatch:", self.text)
-
-    def test_AT_23_nothing_is_published_or_deployed_unless_the_gate_passed(self):
-        ci = self.jobs["ci"]
-        self.assertIn("./.github/workflows/ci.yml", ci)
-        for name in ("publish", "deploy", "release-tag", "promote"):
-            self.assertIn("ci", ancestors(self.jobs, name), f"{name} must depend on ci")
+    def test_AT_23_a_failed_gate_cannot_be_bypassed(self):
+        for name in RELEASE_JOBS:
             block = self.jobs[name]
-            self.assertNotIn("always()", block, f"{name} must not run after a failed gate")
-            self.assertNotIn("failure()", block, f"{name} must not run after a failed gate")
-            self.assertNotIn("continue-on-error", block)
-
-    def test_a_manual_run_on_another_branch_publishes_nothing(self):
-        for name in ("version", "publish", "deploy", "release-tag", "promote"):
-            self.assertIn("github.ref == 'refs/heads/main'", self.jobs[name], name)
-
-    def test_release_tags_are_not_reused_by_a_rerun(self):
-        self.assertIn("GITHUB_RUN_ATTEMPT", self.jobs["version"])
-
-    def test_the_registry_must_be_ghcr(self):
-        self.assertIn("validate_release.py", self.jobs["version"])
+            self.assertNotIn("always()", block, name)
+            self.assertNotIn("failure()", block, name)
+            self.assertNotIn("continue-on-error", block, name)
+            self.assertNotIn("cancelled()", block, name)
 
     def test_AT_23_deploy_waits_for_the_published_images(self):
         self.assertIn("publish", needs(self.jobs["deploy"]))
 
-    def test_gate_failure_can_be_simulated_from_the_run_dialog(self):
-        self.assertIn("simulate_gate_failure", self.text)
-        self.assertIn("simulate_gate_failure: ${{ inputs.simulate_gate_failure", self.jobs["ci"])
+    def test_only_main_releases_never_pull_requests_or_other_branches(self):
+        for name in RELEASE_JOBS:
+            self.assertIn("github.ref == 'refs/heads/main'", self.jobs[name], name)
+            self.assertIn("github.event_name != 'pull_request'", self.jobs[name], name)
 
-    def test_versioned_tags_and_configurable_registry(self):
+    def test_the_release_does_not_trust_a_pull_request_value(self):
+        for name in RELEASE_JOBS:
+            self.assertNotIn("github.head_ref", self.jobs[name])
+
+    # ---- publishing
+
+    def test_versioned_tags_and_configurable_ghcr_registry(self):
         publish = self.jobs["publish"]
         self.assertIn("vars.REGISTRY", self.text)
-        self.assertIn("ghcr.io", self.text)
         self.assertIn("push: true", publish)
         self.assertIn("docker/login-action", publish)
         self.assertIn("aerotrace-${{ matrix.service }}", publish)
         self.assertIn("needs.version.outputs.tag", publish)
-        self.assertIn("version", ancestors(self.jobs, "publish"))
+        self.assertIn("validate_release.py", self.jobs["version"])
 
-    def test_only_the_publish_and_tag_steps_get_write_permissions(self):
-        self.assertRegex(self.text, r"(?m)^permissions:\s*\n  contents: read\s*$")
-        self.assertIn("packages: write", self.jobs["publish"])
-        self.assertNotIn("packages: write", self.jobs["version"])
-        self.assertNotIn("packages: write", self.jobs["deploy"])
+    def test_release_tags_are_not_reused_by_a_rerun(self):
+        self.assertIn("GITHUB_RUN_ATTEMPT", self.jobs["version"])
+
+    def test_latest_moves_only_after_a_good_deploy(self):
+        self.assertNotIn(":latest", self.jobs["publish"])
+        self.assertNotIn("cache-from", self.jobs["publish"])
+        promote = self.jobs["promote"]
+        self.assertIn("deploy", needs(promote))
+        self.assertIn(":latest", promote)
+
+    # ---- AT-24: smoke test and rollback
 
     def test_AT_24_deploy_smoke_tests_and_rolls_back(self):
         deploy = self.jobs["deploy"]
@@ -206,25 +233,20 @@ class MainWorkflowTest(unittest.TestCase):
     def test_the_release_tag_is_created_only_after_a_good_deploy(self):
         tag = self.jobs["release-tag"]
         self.assertIn("deploy", needs(tag))
-        self.assertIn("contents: write", tag)
         self.assertNotIn("checkout", tag)  # no project code runs with the write token
-        self.assertNotIn("contents: write", self.jobs["deploy"])
         self.assertIn("persist-credentials: false", self.jobs["deploy"])
-        self.assertNotIn("always()", tag)
 
-    def test_latest_moves_only_after_a_good_deploy(self):
-        self.assertNotIn(":latest", self.jobs["publish"])
-        self.assertNotIn("cache-from", self.jobs["publish"])
-        promote = self.jobs["promote"]
-        self.assertIn("deploy", needs(promote))
-        self.assertIn(":latest", promote)
-        self.assertNotIn("always()", promote)
+    # ---- secrets and injection
 
     def test_secrets_come_from_github_secrets_only(self):
-        for name in ("ci.yml", "main.yml", "pr.yml"):
-            text = read(name)
-            self.assertNotRegex(text, r"(?i)(password|token)\s*:\s*['\"]?[A-Za-z0-9_\-]{12,}['\"]?\s*$")
-            self.assertNotRegex(text, r"ghp_[A-Za-z0-9]{20,}")
+        self.assertNotRegex(self.text, r"ghp_[A-Za-z0-9]{20,}")
+        for match in re.finditer(r"secrets\.([A-Z_]+)", self.text):
+            self.assertEqual(match.group(1), "GITHUB_TOKEN")
+
+    def test_inputs_and_outputs_reach_shell_only_through_env(self):
+        for name, block in self.jobs.items():
+            for run in re.findall(r"run: \|\n((?:\s{10}.*\n?)+)", block):
+                self.assertNotRegex(run, r"\$\{\{\s*(inputs|needs|github\.head_ref|matrix)", name)
 
 
 if __name__ == "__main__":
