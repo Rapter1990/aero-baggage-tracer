@@ -87,6 +87,14 @@ class WorkflowTest(unittest.TestCase):
         self.assertRegex(self.text, r"pull_request:\s*\n\s+branches:\s*\n\s+- main")
         self.assertIn("workflow_dispatch:", self.text)
 
+    def test_every_action_is_pinned_to_a_commit_sha(self):
+        # A floating tag can be moved or removed: trivy-action@0.28.0 vanished and broke every scan,
+        # and dependency-review-action has no `v4` tag at all. A SHA stays what it was reviewed as.
+        uses = re.findall(r"uses: (\S+)", self.text)
+        self.assertTrue(uses)
+        for ref in uses:
+            self.assertRegex(ref, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$", ref)
+
     def test_never_uses_pull_request_target(self):
         self.assertNotIn("pull_request_target", self.text)
 

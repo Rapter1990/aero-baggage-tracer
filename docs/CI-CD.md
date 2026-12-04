@@ -74,7 +74,7 @@ Actions → **AeroTrace CI/CD** → Run workflow, on `main`:
 - The SonarQube container is the Community Build with its embedded database: fine for a CI gate (the runner is fresh each run, so there is no history, and "new code" is compared with nothing), not for a shared server. Its quality gate is the default one ("Sonar way").
 - Trivy reads the dependencies declared in the POMs, not a resolved dependency tree; SonarQube and the dependency review cover the rest.
 - The "deployment" is the Compose stack on the runner: Docker Compose is the only runtime of this project. The whole stack is heavy for a hosted runner (memory); if it does not fit, use a larger runner for the `deploy` job.
-- Actions are pinned to version tags, not commit SHAs.
+- Every action is pinned to a full commit SHA (the version is in the comment next to it). Dependabot proposes updates weekly. Floating tags had already failed once: `trivy-action@0.28.0` no longer exists, and `dependency-review-action` has no `v4` tag.
 - Publishing, deploying and promoting run only on `main`; a manual run on another branch runs the gate and nothing else.
 - Rollback and the database: Liquibase may already have migrated the shared database when the new tag is rolled back. Migrations must stay backward compatible with the previous release (expand, then contract; ADR 0007).
 - Two quick pushes to `main`: GitHub keeps one waiting run and cancels older waiting ones, so an intermediate commit can be skipped; the next release contains it.
@@ -85,7 +85,6 @@ Actions → **AeroTrace CI/CD** → Run workflow, on `main`:
 Recorded from the security review; none of it can be set from the workflow files alone.
 
 - Create a GitHub Environment `production` limited to `main` (optionally with reviewers), move the three secrets into it and attach it to `publish`, `deploy`, `release-tag` and `promote`; protect `main` and the `v*` tags, and require the `ci` checks.
-- Pin every action to a full commit SHA (Dependabot, enabled in `.github/dependabot.yml`, then keeps them current). Today they are pinned to version tags.
 - Promote by digest and sign images (cosign): today `deploy` and `promote` use the tag, and the image pushed is rebuilt, not the one Trivy scanned in the `images` job.
 - Add a CODEOWNERS entry for `.github/` and `docker/tools/` so changes to the gate need review (a pull request runs its own copy of the workflow).
 - Use a Docker Hub access token for `DOCKER_PASSWORD` and a fine-grained token (contents: write on this repository only) for `AERO_BAGGAGE_TRACER_GITHUB_TOKEN`.
