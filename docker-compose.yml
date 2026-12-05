@@ -2,7 +2,7 @@
 #   docker compose up -d
 # builds the images from the working tree and starts everything. It can return before every service
 # is ready: check with `docker compose ps -a`. The AeroTrace images are built locally by default
-# (pull_policy: build). Once CI publishes them (#20), pull instead: put AEROTRACE_PULL_POLICY=always,
+# (pull_policy: build). CI publishes them (#20, docs/CI-CD.md); to pull instead: put AEROTRACE_PULL_POLICY=always,
 # REGISTRY and TAG in .env (every later command needs them, or it builds over the pulled tag), then
 #   docker compose up -d --no-build
 # Sample data and the duplicate/late scan demo run on the host (Python 3, no packages):
@@ -848,6 +848,34 @@ services:
     networks:
       - aerotrace
 
+  # Code quality server (SonarQube Community Build) for the CI quality gate, .github/workflows/ci-cd.yml.
+  # Not started with the stack: it has a profile, so only a command that names it starts it:
+  #   docker compose up -d sonarqube      then http://localhost:9000 (first login admin / admin)
+  # Its data and extensions are kept in volumes, so a local server remembers its analyses (`down -v`
+  # forgets them, and also the other volumes of this file). CI runs on a fresh runner and replaces the admin password at once.
+  sonarqube:
+    profiles: ["quality"]
+    image: sonarqube:community
+    pull_policy: always
+    container_name: sonarqube
+    restart: unless-stopped
+    environment:
+      # A CI runner and most laptops do not allow the vm.max_map_count Elasticsearch asks for.
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+    ports:
+      - "9000:9000"
+    volumes:
+      - sonarqube-data:/opt/sonarqube/data
+      - sonarqube-extensions:/opt/sonarqube/extensions
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9000/api/system/status | grep -q '\"status\":\"UP\"'"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 180s
+    networks:
+      - aerotrace
+
 volumes:
   # postgres-18-data: PostgreSQL 18 needs its own volume. The old postgres-data volume was made by an
   # older, Alpine-based or version 17 image (data owned by uid 70, layout of 17), so the current
@@ -858,6 +886,8 @@ volumes:
   loki-data:
   risk-streams-state:
   elasticsearch-data:
+  sonarqube-data:
+  sonarqube-extensions:
 
 networks:
   aerotrace:

@@ -1,0 +1,561 @@
+name: AeroTrace CI/CD
+
+# Pull requests to main: verify (format, tests, coverage, SonarQube gate), scans, image builds. Nothing is published.
+# Pushes to main: the same, then version, publish to Docker Hub, deploy the tag, smoke test, roll back on failure.
+#
+# AT-23: publish, deploy, release-tag and promote all need `verify`, `scan` and `images`, with no
+# always(): a failed quality gate leaves them skipped, so no image is pushed. Run this workflow by
+# hand on main with "simulate_gate_failure" ticked to see exactly that.
+# AT-24: deploy runs docker/tools/deploy.py: smoke test, and on failure a rollback to the previous
+# release tag. Tick "rollback_drill" to fail the new tag on purpose and watch the rollback.
+#
+# Secrets: DOCKERHUB_USERNAME and DOCKER_PASSWORD (the images go to Docker Hub as <user>/aerotrace-<service>)
+# and AERO_BAGGAGE_TRACER_GITHUB_TOKEN (creates the release tag). Nothing else is needed.
+#
+# SonarQube runs as a container on the runner (docker-compose-local.yml, service `sonarqube`), so the
+# gate needs no external server and no stored token: the admin password and the analysis token are
+# made per run and masked.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      simulate_gate_failure:
+        description: "Fail the quality gate on purpose (AT-23): nothing may be published"
+        type: boolean
+        default: false
+      rollback_drill:
+        description: "Treat the new tag as failed after deploying it (AT-24): roll back and smoke test the previous tag"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  SONAR_PROJECT_KEY: aero-baggage-tracer
+  SONAR_PROJECT_NAME: AeroTrace Baggage Tracer
+  SONAR_URL: http://localhost:9000
+
+jobs:
+  verify:
+    name: Verify and SonarQube gate - Java 25
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0 # SonarQube needs the history for new-code detection
+
+      - name: Set up Java 25
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: maven
+
+      - name: Simulated gate failure
+        if: ${{ inputs.simulate_gate_failure }}
+        run: |
+          echo "::error::Quality gate failed on purpose (simulate_gate_failure). Nothing may be published after this."
+          exit 1
+
+      - name: Format check (Spotless)
+        run: mvn -B -ntp spotless:check
+
+      # The tests run once. SonarQube is started after them and only analyses what they produced.
+      # No SonarQube credentials exist yet at this point, so no test can read them.
+      - name: Run unit and integration tests (Testcontainers) and generate JaCoCo reports
+        run: mvn -B -ntp verify
+
+      - name: Check JaCoCo reports
+        if: ${{ !cancelled() }}
+        run: |
+          echo "Searching for JaCoCo XML reports..."
+          find . -path "*/target/site/jacoco*/jacoco.xml" -print
+
+      - name: Test report in the job summary
+        if: ${{ !cancelled() }}
+        run: |
+          {
+            echo "### Tests"
+            echo "| Module | Tests | Failures | Errors | Skipped |"
+            echo "|---|---|---|---|---|"
+            for dir in $(find . -type d \( -name surefire-reports -o -name failsafe-reports \) -path '*/target/*'); do
+              module=${dir#./}; module=${module%%/target*}
+              read -r t f e s < <(grep -h -o '<testsuite [^>]*' "$dir"/TEST-*.xml 2>/dev/null |
+                sed -E 's/.*tests="([0-9]+)".*errors="([0-9]+)".*skipped="([0-9]+)".*failures="([0-9]+)".*/\1 \4 \2 \3/' |
+                awk '{t+=$1;f+=$2;e+=$3;s+=$4} END {print t+0,f+0,e+0,s+0}')
+              echo "| $module ($(basename "$dir")) | $t | $f | $e | $s |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Start SonarQube
+        run: docker compose -f docker-compose-local.yml up -d sonarqube
+
+      - name: Wait for SonarQube
+        run: |
+          echo "Waiting for SonarQube to be ready..."
+
+          for i in {1..60}; do
+            STATUS=$(curl -s "${SONAR_URL}/api/system/status" | grep -o '"status":"[^"]*"' || true)
+
+            echo "SonarQube status: $STATUS"
+
+            if echo "$STATUS" | grep -q '"status":"UP"'; then
+              echo "SonarQube is ready."
+              exit 0
+            fi
+
+            sleep 10
+          done
+
+          echo "SonarQube did not become ready in time."
+          docker compose -f docker-compose-local.yml logs sonarqube || true
+          exit 1
+
+      # Only the runner can reach the server, but its default admin / admin is still replaced, with a
+      # password made for this run.
+      - name: Change the SonarQube default admin password
+        run: |
+          # SonarQube's password policy wants upper and lower case, a digit and a special character.
+          NEW_PASSWORD="Aa1!$(openssl rand -hex 24)"
+          echo "::add-mask::$NEW_PASSWORD"
+
+          HTTP_STATUS=$(curl -s -o /tmp/sonar-password-response.json -w "%{http_code}" \
+            -u admin:admin \
+            -X POST "${SONAR_URL}/api/users/change_password" \
+            -d "login=admin" \
+            -d "previousPassword=admin" \
+            --data-urlencode "password=$NEW_PASSWORD")
+
+          if [ "$HTTP_STATUS" != "200" ] && [ "$HTTP_STATUS" != "204" ]; then
+            echo "Could not change the SonarQube default admin password (HTTP $HTTP_STATUS)."
+            cat /tmp/sonar-password-response.json
+            exit 1
+          fi
+
+          echo "SONAR_ADMIN_PASSWORD=$NEW_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Generate a SonarQube analysis token
+        run: |
+          TOKEN=$(curl -s -u "admin:${SONAR_ADMIN_PASSWORD}" \
+            -X POST "${SONAR_URL}/api/user_tokens/generate" \
+            -d "name=github-actions-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" \
+            | sed -n 's/.*"token":"\([^"]*\)".*/\1/p')
+
+          if [ -z "$TOKEN" ]; then
+            echo "Could not generate a SonarQube token."
+            exit 1
+          fi
+
+          echo "::add-mask::$TOKEN"
+          echo "SONAR_TOKEN=$TOKEN" >> "$GITHUB_ENV"
+
+      # The token reaches the scanner through the environment (SONAR_TOKEN), not the command line.
+      - name: SonarQube analysis and quality gate
+        run: |
+          mvn -B -ntp org.sonarsource.scanner.maven:sonar-maven-plugin:5.1.0.4751:sonar \
+            -Dsonar.projectKey="${SONAR_PROJECT_KEY}" \
+            -Dsonar.projectName="${SONAR_PROJECT_NAME}" \
+            -Dsonar.host.url="${SONAR_URL}" \
+            -Dsonar.coverage.jacoco.xmlReportPaths="**/target/site/jacoco/jacoco.xml,**/target/site/jacoco-it/jacoco.xml,**/target/site/jacoco-aggregate/jacoco.xml" \
+            -Dsonar.qualitygate.wait=true \
+            -Dsonar.qualitygate.timeout=300
+
+      - name: Export SonarQube results
+        if: ${{ !cancelled() && env.SONAR_TOKEN != '' }}
+        run: |
+          mkdir -p sonarqube-results
+
+          REPORT=$(find . -name report-task.txt -path '*target/sonar*' | head -n 1)
+          if [ -z "$REPORT" ]; then
+            echo "SonarQube report-task.txt not found. The analysis may have failed before the report."
+            exit 0
+          fi
+
+          CE_TASK_ID=$(grep "ceTaskId" "$REPORT" | cut -d'=' -f2)
+          echo "CE Task ID: $CE_TASK_ID"
+
+          for i in {1..30}; do
+            curl -s -u "admin:${SONAR_ADMIN_PASSWORD}" \
+              "${SONAR_URL}/api/ce/task?id=${CE_TASK_ID}" \
+              -o sonarqube-results/ce-task.json
+
+            CE_STATUS=$(python3 -c "import json; print(json.load(open('sonarqube-results/ce-task.json'))['task']['status'])")
+            echo "Compute Engine status: $CE_STATUS"
+
+            [ "$CE_STATUS" = "SUCCESS" ] && break
+            if [ "$CE_STATUS" = "FAILED" ]; then
+              echo "SonarQube Compute Engine task failed."
+              cat sonarqube-results/ce-task.json
+              exit 1
+            fi
+            sleep 10
+          done
+
+          ANALYSIS_ID=$(python3 -c "import json; print(json.load(open('sonarqube-results/ce-task.json'))['task'].get('analysisId', ''))")
+          if [ -z "$ANALYSIS_ID" ]; then
+            echo "Could not find the SonarQube analysisId."
+            exit 0
+          fi
+
+          curl -s -u "admin:${SONAR_ADMIN_PASSWORD}" \
+            "${SONAR_URL}/api/qualitygates/project_status?analysisId=${ANALYSIS_ID}" \
+            -o sonarqube-results/quality-gate.json
+
+          curl -s -u "admin:${SONAR_ADMIN_PASSWORD}" \
+            "${SONAR_URL}/api/measures/component?component=${SONAR_PROJECT_KEY}&metricKeys=bugs,vulnerabilities,code_smells,coverage,duplicated_lines_density,ncloc" \
+            -o sonarqube-results/measures.json
+
+      - name: Print the SonarQube result summary
+        if: ${{ !cancelled() && env.SONAR_TOKEN != '' }}
+        run: |
+          echo "## SonarQube Analysis Result" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+
+          if [ ! -f sonarqube-results/quality-gate.json ]; then
+            echo "SonarQube result was not generated." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          QUALITY_GATE=$(python3 -c "import json; print(json.load(open('sonarqube-results/quality-gate.json'))['projectStatus']['status'])")
+
+          echo "**Quality Gate:** $QUALITY_GATE" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          echo "| Metric | Value |" >> "$GITHUB_STEP_SUMMARY"
+          echo "|---|---:|" >> "$GITHUB_STEP_SUMMARY"
+
+          python3 - >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json
+
+          names = {
+              "bugs": "Bugs",
+              "vulnerabilities": "Vulnerabilities",
+              "code_smells": "Code Smells",
+              "coverage": "Coverage (%)",
+              "duplicated_lines_density": "Duplicated Lines (%)",
+              "ncloc": "Lines of Code",
+          }
+          with open("sonarqube-results/measures.json") as f:
+              measures = json.load(f).get("component", {}).get("measures", [])
+          for item in measures:
+              print(f"| {names.get(item['metric'], item['metric'])} | {item.get('value', 'N/A')} |")
+          PY
+
+      - name: Upload test, coverage and SonarQube reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: test-coverage-and-sonarqube-reports
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            sonarqube-results/
+            **/target/surefire-reports/
+            **/target/failsafe-reports/
+            **/target/site/jacoco/
+
+      # Only the SonarQube container: never a full down that removes volumes, which would also take the dev data of
+      # this compose file on a machine that runs the workflow's steps by hand. The runner is discarded.
+      - name: Stop SonarQube
+        if: always()
+        run: docker compose -f docker-compose-local.yml rm -sf sonarqube || true
+
+  scan:
+    name: Dependency and secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      # Dependencies declared in the POMs and secrets committed to the repository.
+      - name: Dependency and secret scan (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: fs
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: 1
+          # One documented exception (the development signing key, backlog #27); see the file.
+          trivyignores: .trivyignore.yaml
+
+      # Dependency review reads the repository's dependency graph (Settings > Advanced Security). Without it the
+      # action fails whatever the pull request contains, so check first and say so loudly instead.
+      # Trivy above already fails the build on HIGH/CRITICAL dependency CVEs either way.
+      - name: Is the dependency graph enabled?
+        id: graph
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${GITHUB_REPOSITORY}/dependency-graph/sbom" --silent 2>/dev/null; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Dependency review skipped::The dependency graph is not enabled for this repository (Settings > Advanced Security). Trivy still scans the POMs."
+          fi
+
+      - name: Dependency review (new vulnerable dependencies in this pull request)
+        if: github.event_name == 'pull_request' && steps.graph.outputs.enabled == 'true'
+        uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4.9.0
+        with:
+          fail-on-severity: high
+
+  tooling-tests:
+    name: Workflow and deploy-script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.13"
+
+      - name: Run the tests
+        run: python -m unittest discover -s docker/tools -p "test_*.py" -v
+
+  images:
+    name: Docker build - ${{ matrix.service }}
+    needs: [verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    strategy:
+      fail-fast: false
+      matrix:
+        service:
+          - discovery-server
+          - config-server
+          - identity-service
+          - journey-service
+          - recovery-service
+          - capacity-service
+          - search-service
+          - notification-service
+          - risk-streams-service
+          - api-gateway
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build ${{ matrix.service }} image (not pushed)
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ./${{ matrix.service }}/Dockerfile
+          load: true
+          push: false
+          tags: aerotrace-${{ matrix.service }}:ci
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: Image scan (Trivy)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: aerotrace-${{ matrix.service }}:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: 1
+
+  # ---- Release: only on main, only when everything above passed ----
+
+  version:
+    name: Release version
+    needs: [verify, scan, tooling-tests, images]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      previous: ${{ steps.v.outputs.previous }}
+      sha: ${{ steps.v.outputs.sha }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0 # the release tags are needed to find the previous one
+
+      - name: Work out the release tag and the previous one
+        id: v
+        run: |
+          base=$(python3 -c "import xml.etree.ElementTree as E; n={'m':'http://maven.apache.org/POM/4.0.0'}; print(E.parse('pom.xml').getroot().find('m:version',n).text)")
+          base=${base%-SNAPSHOT}
+          tag="${base}.${GITHUB_RUN_NUMBER}"
+          # "Re-run jobs" keeps the run number: never overwrite the images of an earlier attempt.
+          if [ "${GITHUB_RUN_ATTEMPT}" -gt 1 ]; then tag="${tag}-r${GITHUB_RUN_ATTEMPT}"; fi
+          previous=$(git tag --list 'v*' --sort=-v:refname | head -n 1)
+          # The values go to later jobs: refuse anything but plain tags (no newlines).
+          python3 docker/tools/validate_release.py "$tag" "${previous#v}"
+          {
+            echo "tag=${tag}"
+            echo "previous=${previous#v}"
+            echo "sha=${GITHUB_SHA::7}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Release ${tag} (previous: ${previous:-none})" >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish - ${{ matrix.service }}
+    needs: [verify, scan, tooling-tests, images, version]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+
+    strategy:
+      fail-fast: true
+      matrix:
+        service:
+          - discovery-server
+          - config-server
+          - identity-service
+          - journey-service
+          - recovery-service
+          - capacity-service
+          - search-service
+          - notification-service
+          - risk-streams-service
+          - api-gateway
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      # Versioned tags only: `latest` moves after a good deploy (job promote). No build cache: the
+      # cache is written by the images job, which runs third-party scan actions.
+      - name: Build and push ${{ matrix.service }} image
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: ./${{ matrix.service }}/Dockerfile
+          push: true
+          tags: |
+            ${{ secrets.DOCKERHUB_USERNAME }}/aerotrace-${{ matrix.service }}:${{ needs.version.outputs.tag }}
+            ${{ secrets.DOCKERHUB_USERNAME }}/aerotrace-${{ matrix.service }}:sha-${{ needs.version.outputs.sha }}
+
+  deploy:
+    name: Deploy, smoke test, roll back on failure
+    needs: [publish, version]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.13"
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Deploy the tag, smoke test it, roll back to the previous tag on failure
+        env:
+          REGISTRY: ${{ secrets.DOCKERHUB_USERNAME }}
+          TAG: ${{ needs.version.outputs.tag }}
+          PREVIOUS: ${{ needs.version.outputs.previous }}
+          DRILL: ${{ inputs.rollback_drill }}
+        run: |
+          args=(deploy --registry "$REGISTRY" --tag "$TAG")
+          [ -n "$PREVIOUS" ] && args+=(--previous-tag "$PREVIOUS")
+          [ "$DRILL" = "true" ] && args+=(--drill)
+          python docker/tools/deploy.py "${args[@]}" || { REGISTRY="$REGISTRY" TAG="$TAG" docker compose ps -a; exit 1; }
+
+  # Runs no project code: it only holds the permission to create the release tag.
+  release-tag:
+    name: Release tag
+    needs: [deploy, version]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # the write access is the token's own scope (AERO_BAGGAGE_TRACER_GITHUB_TOKEN)
+
+    steps:
+      - name: Create the release tag (only after a good deploy)
+        env:
+          GH_TOKEN: ${{ secrets.AERO_BAGGAGE_TRACER_GITHUB_TOKEN }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+            -f ref="refs/tags/v${TAG}" -f sha="${GITHUB_SHA}"
+
+  promote:
+    name: Promote latest - ${{ matrix.service }}
+    needs: [deploy, version]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    strategy:
+      matrix:
+        service:
+          - discovery-server
+          - config-server
+          - identity-service
+          - journey-service
+          - recovery-service
+          - capacity-service
+          - search-service
+          - notification-service
+          - risk-streams-service
+          - api-gateway
+
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Login to Docker Hub
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKER_PASSWORD }}
+
+      - name: Move latest to the released tag
+        env:
+          IMAGE: ${{ secrets.DOCKERHUB_USERNAME }}/aerotrace-${{ matrix.service }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: docker buildx imagetools create --tag "${IMAGE}:latest" "${IMAGE}:${TAG}"

@@ -1,0 +1,11 @@
+# Trivy exceptions for the CI secret scan (.github/workflows/ci-cd.yml, job `scan`).
+# Keep this file as short as possible: every entry is a known risk with an owner.
+secrets:
+  # The identity-service development JWT signing key is committed under src/main and packaged into the
+  # image. This is a known weak spot, tracked and scheduled in backlog issue #27 (it moves out of
+  # src/main, and Compose supplies a development key). Until then it is excluded here, for this one
+  # file and this one rule only: any other private key anywhere else still fails the scan.
+  - id: private-key
+    paths:
+      - "identity-service/src/main/resources/keys/private.pem"
+    statement: "Development signing key, removed by backlog issue #27; never used outside local development"

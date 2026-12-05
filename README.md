@@ -13,6 +13,7 @@ Java 25 / Spring Boot microservices for tracing airport baggage.
 | [Response format](#api-response-format) | Success and error envelopes |
 | [Rate limits](#rate-limits-and-lockout-of-the-authentication-endpoints) | Gateway limits and login lockout |
 | [Known limitations](#known-limitations-of-the-identity-service) | Weak spots of identity-service |
+| [CI/CD](docs/CI-CD.md) | GitHub Actions, SonarQube gate, publishing, rollback, smoke test |
 | [Observability](#observability-opentelemetry-collector-tempo-loki-prometheus-grafana) | Traces, metrics, logs, dashboards |
 
 Work items are in [docs/issues/GITHUB_ISSUES.md](docs/issues/GITHUB_ISSUES.md). Step-by-step commands for implementing one issue are in [docs/issues/IMPLEMENTATION-GUIDE.md](docs/issues/IMPLEMENTATION-GUIDE.md).
@@ -188,7 +189,7 @@ Ready means that every container is `healthy`, except `otel-collector` (`running
 | Readiness | Every long-running container has a healthcheck except `otel-collector`: its stock image has no shell and no health command, so Docker only reports that it is running. If traces, metrics or logs are missing, read `docker compose logs otel-collector`. Loki is checked with `loki -health`. Both Compose files do this |
 | First minute | Right after start-up, and after a service restarts, the gateway can answer `503 SERVICE_UNAVAILABLE` for that service for about half a minute, until its copy of the registry has it. Retry shortly. The seed and demo scripts wait for this (see also the gateway answers under [API response format](#api-response-format)) |
 | Eureka | `http://localhost:8761` (user and password `eureka`) lists, as `UP`: `API-GATEWAY`, `CONFIG-SERVER`, `IDENTITY-SERVICE`, `JOURNEY-SERVICE`, `RISK-STREAMS-SERVICE`, `RECOVERY-SERVICE`, `CAPACITY-SERVICE`, `SEARCH-SERVICE`, `NOTIFICATION-SERVICE`. This can take a minute after the containers are healthy |
-| Published images | Once CI publishes them (issue #20): put `AEROTRACE_PULL_POLICY=always`, `REGISTRY` and `TAG` in `.env`, then `docker compose up -d --no-build`. Keep them there: without them, a later `docker compose up` builds your working tree again |
+| Published images | CI publishes them (issue #20, see [docs/CI-CD.md](docs/CI-CD.md)): put `AEROTRACE_PULL_POLICY=always`, `REGISTRY` and `TAG` in `.env`, then `docker compose up -d --no-build`. Keep them there: without them, a later `docker compose up` builds your working tree again |
 
 ### Seed data and the duplicate/late scan demo
 

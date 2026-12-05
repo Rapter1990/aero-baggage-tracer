@@ -426,9 +426,17 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - Dependency and image scanning; secret scanning; never deploy failing images.
 - Rollback recipe + post-deploy smoke test (gateway, scan processing, Grafana metrics).
 
+**Design decisions**
+- One workflow, `.github/workflows/ci-cd.yml`: `verify` (Spotless, tests once, JaCoCo, SonarQube gate), `scan`, `tooling-tests`, `images`, then the release jobs, which `need` all of them with no `always()` and run only on `main`, so a failed gate skips them.
+- SonarQube is a container on the runner (`sonarqube` in `docker-compose-local.yml` and `docker-compose.yml`, profile `quality`, data in volumes); its admin password and analysis token are made per run and masked, so no Sonar secret or server is needed and the gate cannot be skipped by a missing setting. Images go to Docker Hub as `<DOCKERHUB_USERNAME>/aerotrace-<service>` (the names `docker-compose.yml` already uses; set its `REGISTRY` to the Docker Hub user); the release tag uses `AERO_BAGGAGE_TRACER_GITHUB_TOKEN`.
+- "Deployment" is the Compose stack at the published tag on the runner; rollback redeploys the previous release tag. Details: `docs/CI-CD.md`.
+
 **Acceptance criteria**
-- [ ] AT-23: failed quality gate → no deployment.
-- [ ] AT-24: rollback + smoke test demonstrated.
+- [x] The PR workflow runs the format check, build, unit and Testcontainers tests, coverage publishing, the SonarQube gate and the image builds; image builds wait for the gate (structure tested).
+- [x] The release jobs push versioned tags (`<version>.<run>`, `sha-<commit>`) to Docker Hub only after the gate; `latest` moves only after a good deploy (structure tested).
+- [x] Dependency, image and secret scanning fail the workflow on HIGH/CRITICAL findings.
+- [ ] AT-23: failed quality gate → no deployment. Tested by structure; still to run on GitHub: run the workflow by hand on `main` with `simulate_gate_failure`.
+- [ ] AT-24: rollback + smoke test demonstrated. Rollback logic is unit tested; still to run on GitHub: run it by hand on `main` with `rollback_drill` after a first release.
 
 ---
 
