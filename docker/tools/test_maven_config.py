@@ -14,19 +14,25 @@ class MavenConfigTest(unittest.TestCase):
         lines = CONFIG.read_text(encoding="utf-8").split()
         return dict(line[2:].split("=", 1) for line in lines if line.startswith("-D"))
 
-    def test_downloads_are_retried_on_429_as_well_as_503(self):
-        retried = self.properties()["aether.connector.http.retryHandler.serviceUnavailable"].split(",")
-        self.assertIn("429", retried)
-        self.assertIn("503", retried)
+    # Maven 3.9 (resolver 1.9, the CI runner) reads aether.connector.http.*; Maven 3.10 (resolver 2.0, the
+    # maven:3 Docker image) reads aether.transport.http.* and ignores the first. Both must be set.
+    PREFIXES = ("aether.connector.http.retryHandler.", "aether.transport.http.retryHandler.")
 
-    def test_there_are_several_retries_with_a_back_off(self):
+    def test_downloads_are_retried_on_429_as_well_as_503_for_both_resolvers(self):
         properties = self.properties()
-        self.assertGreaterEqual(int(properties["aether.connector.http.retryHandler.count"]), 4)
-        self.assertGreater(int(properties["aether.connector.http.retryHandler.interval"]), 0)
-        self.assertGreaterEqual(
-            int(properties["aether.connector.http.retryHandler.intervalMax"]),
-            int(properties["aether.connector.http.retryHandler.interval"]),
-        )
+        for prefix in self.PREFIXES:
+            retried = properties[prefix + "serviceUnavailable"].split(",")
+            self.assertIn("429", retried, prefix)
+            self.assertIn("503", retried, prefix)
+
+    def test_there_are_several_retries_with_a_back_off_for_both_resolvers(self):
+        properties = self.properties()
+        for prefix in self.PREFIXES:
+            self.assertGreaterEqual(int(properties[prefix + "count"]), 4, prefix)
+            self.assertGreater(int(properties[prefix + "interval"]), 0, prefix)
+            self.assertGreaterEqual(
+                int(properties[prefix + "intervalMax"]), int(properties[prefix + "interval"]), prefix
+            )
 
     def test_the_image_builds_get_the_file(self):
         root = CONFIG.parents[1]
