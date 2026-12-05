@@ -294,8 +294,24 @@ jobs:
           # One documented exception (the development signing key, backlog #27); see the file.
           trivyignores: .trivyignore.yaml
 
-      - name: Dependency review (new vulnerable dependencies in this pull request)
+      # Dependency review reads the repository's dependency graph (Settings > Advanced Security). Without it the
+      # action fails whatever the pull request contains, so check first and say so loudly instead.
+      # Trivy above already fails the build on HIGH/CRITICAL dependency CVEs either way.
+      - name: Is the dependency graph enabled?
+        id: graph
         if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${GITHUB_REPOSITORY}/dependency-graph/sbom" --silent 2>/dev/null; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Dependency review skipped::The dependency graph is not enabled for this repository (Settings > Advanced Security). Trivy still scans the POMs."
+          fi
+
+      - name: Dependency review (new vulnerable dependencies in this pull request)
+        if: github.event_name == 'pull_request' && steps.graph.outputs.enabled == 'true'
         uses: actions/dependency-review-action@2031cfc080254a8a887f58cffee85186f0e49e48 # v4.9.0
         with:
           fail-on-severity: high
