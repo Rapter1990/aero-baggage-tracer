@@ -435,8 +435,8 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - [x] The PR workflow runs the format check, build, unit and Testcontainers tests, coverage publishing, the SonarQube gate and the image builds; image builds wait for the gate (structure tested).
 - [x] The release jobs push versioned tags (`<version>.<run>`, `sha-<commit>`) to Docker Hub only after the gate; `latest` moves only after a good deploy (structure tested).
 - [x] Dependency, image and secret scanning fail the workflow on HIGH/CRITICAL findings.
-- [ ] AT-23: failed quality gate → no deployment. Tested by structure; still to run on GitHub: run the workflow by hand on `main` with `simulate_gate_failure`.
-- [ ] AT-24: rollback + smoke test demonstrated. Rollback logic is unit tested; still to run on GitHub: run it by hand on `main` with `rollback_drill` after a first release.
+- [x] AT-23: failed quality gate → no deployment. Tested by structure and run on GitHub with `simulate_gate_failure` (see docs/CI-CD.md).
+- [x] AT-24: rollback + smoke test demonstrated. Rollback logic is unit tested and the drill was run on GitHub with `rollback_drill` after the first release (see docs/CI-CD.md).
 
 ---
 
