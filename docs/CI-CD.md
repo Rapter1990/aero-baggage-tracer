@@ -69,6 +69,14 @@ Actions → **AeroTrace CI/CD** → Run workflow, on `main`:
 - **simulate_gate_failure**: the `quality-gate` job fails on purpose; `publish`, `deploy` and `promote` show *skipped*; the registry has no new tag. That run is the AT-23 evidence.
 - **rollback_drill**: the new tag is deployed, then treated as failed; the previous tag is redeployed and smoke tested. That run is the AT-24 evidence. It needs an earlier release tag, so run the workflow once normally first.
 
+Both were run on GitHub on 2026-12-05 after the merge of PR #45:
+
+| What | Run | Result |
+|---|---|---|
+| First release (push to `main`) | [47559727805](https://github.com/Rapter1990/aero-baggage-tracer/actions/runs/47559727805) | All jobs green: ten images published, deploy and smoke test passed, tag `v0.0.1.5` created, `latest` promoted |
+| AT-23, `simulate_gate_failure` | [47561937083](https://github.com/Rapter1990/aero-baggage-tracer/actions/runs/47561937083) | `verify` failed on purpose; image builds, `version`, `publish`, `deploy`, `release-tag` and `promote` skipped; no new tag |
+| AT-24, `rollback_drill` | [47562014906](https://github.com/Rapter1990/aero-baggage-tracer/actions/runs/47562014906) | New tag `0.0.1.12-r2` treated as failed, `0.0.1.5` redeployed and its smoke test passed, `deploy` exited 1; `release-tag` and `promote` skipped; tag unchanged (the first attempt of this run failed on a Maven Central 429 in `verify` and was re-run) |
+
 ## Limits
 
 - The SonarQube container is the Community Build with its embedded database: fine for a CI gate (the runner is fresh each run, so there is no history, and "new code" is compared with nothing), not for a shared server. Its quality gate is the default one ("Sonar way").
@@ -99,4 +107,4 @@ Run on a developer machine before the first push (the workflow file itself has n
 - All ten images built and pushed to a local registry as two tags; `deploy.py deploy` pulled the new tag, waited for every container to be healthy, and the smoke test passed (gateway routing, a scan end to end, Grafana metrics).
 - `deploy.py deploy --drill`: the new tag was treated as failed, the previous tag was redeployed and its smoke test passed, exit code 1 (AT-24).
 
-Not verified: GitHub-hosted runner behaviour (memory for SonarQube plus the tests, Docker Hub login and push, the release-tag API call with `AERO_BAGGAGE_TRACER_GITHUB_TOKEN`, `promote`), and the Trivy and dependency-review actions. Those only show on a real run.
+The GitHub-hosted behaviour (SonarQube memory, Docker Hub login and push, the release-tag API call, `promote`, Trivy) has since been exercised by the runs in the table above. Dependency review is skipped with a warning while the repository's dependency graph is off.
