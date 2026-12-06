@@ -316,7 +316,10 @@ public class ReindexService implements DisposableBean {
         try {
           admin.discard(next.getKey(), next.getValue());
         } catch (Exception cleanup) {
-          LOG.warn("Index {} not discarded; the janitor removes it", next.getValue());
+          LOG.warn(
+              "Index {} not discarded ({}); the janitor removes it",
+              next.getValue(),
+              causes(cleanup));
         }
       }
       saveQuietly(finished(job, Status.FAILED, reason, results));
@@ -325,7 +328,7 @@ public class ReindexService implements DisposableBean {
       try {
         store.unlock(job.jobId());
       } catch (Exception e) {
-        LOG.warn("Rebuild lock not released; its lease expires");
+        LOG.warn("Rebuild lock not released ({}); its lease expires", causes(e));
       }
       meters.counter(MetricNames.REINDEX_RUNS, MetricNames.TAG_RESULT, result).increment();
       if (interrupted) {
@@ -383,8 +386,24 @@ public class ReindexService implements DisposableBean {
     try {
       store.save(job);
     } catch (Exception e) {
-      LOG.warn("Rebuild job {} not saved", job.jobId());
+      LOG.warn("Rebuild job {} not saved ({})", job.jobId(), causes(e));
     }
+  }
+
+  /**
+   * The class names of an exception and its causes, outermost first, never a message (a message may
+   * carry a document or a host name): enough to tell an interrupt from a broken connection.
+   */
+  static String causes(Throwable failure) {
+    StringBuilder names = new StringBuilder();
+    int depth = 0;
+    for (Throwable t = failure; t != null && depth < 4; t = t.getCause(), depth++) {
+      if (depth > 0) {
+        names.append(" <- ");
+      }
+      names.append(t.getClass().getSimpleName());
+    }
+    return names.toString();
   }
 
   // ------------------------------------------------------------------ checks
