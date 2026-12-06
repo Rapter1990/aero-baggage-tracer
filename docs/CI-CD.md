@@ -77,6 +77,15 @@ Both were run on GitHub on 2026-12-05 after the merge of PR #45:
 | AT-23, `simulate_gate_failure` | [47561937083](https://github.com/Rapter1990/aero-baggage-tracer/actions/runs/47561937083) | `verify` failed on purpose; image builds, `version`, `publish`, `deploy`, `release-tag` and `promote` skipped; no new tag |
 | AT-24, `rollback_drill` | [47562014906](https://github.com/Rapter1990/aero-baggage-tracer/actions/runs/47562014906) | New tag `0.0.1.12-r2` treated as failed, `0.0.1.5` redeployed and its smoke test passed, `deploy` exited 1; `release-tag` and `promote` skipped; tag unchanged (the first attempt of this run failed on a Maven Central 429 in `verify` and was re-run) |
 
+## Maven Central rate limits (HTTP 429)
+
+GitHub-hosted runners share addresses, and Maven Central sometimes answers a download with `429 Too Many Requests`. It shows as `Non-resolvable import POM ... HTTP Status: 429` (the Spring BOMs are the first download) and used to fail one or two of the ten image builds at random. Two settings keep it from failing the pipeline:
+
+- `.mvn/maven.config` makes Maven retry on 429 as well as 503: up to 6 retries per download, waiting 10 s, growing to 60 s. It sets the property under **both** names, because Maven 3.9 (the `verify` job and local builds) reads `aether.connector.http.retryHandler.*` while Maven 3.10 (the `maven:3` build image) reads `aether.transport.http.retryHandler.*` and ignores the first. The file reaches the image builds because the Dockerfiles `COPY . .` and `.dockerignore` does not exclude `.mvn`. `docker/tools/test_maven_config.py` keeps both sets in place.
+- `max-parallel: 3` on the `images` and `publish` matrices, so ten builds do not download at once. On its own it was not enough.
+
+A 429 cannot be triggered on demand. To check the retry, point Maven at a server that answers every request with 429 (a few lines of Python), run `mvn -pl <service> -am validate` inside the build image with a settings file that mirrors `*` to it, and watch the request times: they should keep coming at 0, 10, 30, 60, 100 s and so on. If a build still fails with a 429, look in its log for the retries before changing anything.
+
 ## Limits
 
 - The SonarQube container is the Community Build with its embedded database: fine for a CI gate (the runner is fresh each run, so there is no history, and "new code" is compared with nothing), not for a shared server. Its quality gate is the default one ("Sonar way").
