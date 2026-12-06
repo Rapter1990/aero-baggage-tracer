@@ -87,6 +87,16 @@ class WorkflowTest(unittest.TestCase):
         self.assertRegex(self.text, r"pull_request:\s*\n\s+branches:\s*\n\s+- main")
         self.assertIn("workflow_dispatch:", self.text)
 
+    def test_a_docs_only_push_to_main_does_not_release(self):
+        push = re.search(r"(?ms)^  push:\s*\n(.*?)^  pull_request:", self.text).group(1)
+        ignored = re.findall(r'(?m)^      - "(.+)"$', push.split("paths-ignore:")[1])
+        self.assertEqual(ignored, ["docs/**", "**/*.md"])
+        # Pull requests keep every check, and what the deploy reads is never ignored.
+        pull_request = re.search(r"(?ms)^  pull_request:\s*\n(.*?)^  workflow_dispatch:", self.text).group(1)
+        self.assertNotIn("paths-ignore", pull_request)
+        for read_by_deploy in ("docker/", "observability/", "docker-compose", ".github/"):
+            self.assertFalse([path for path in ignored if path.startswith(read_by_deploy)], read_by_deploy)
+
     def test_every_action_is_pinned_to_a_commit_sha(self):
         # A floating tag can be moved or removed: trivy-action@0.28.0 vanished and broke every scan,
         # and dependency-review-action has no `v4` tag at all. A SHA stays what it was reviewed as.

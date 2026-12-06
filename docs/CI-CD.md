@@ -2,7 +2,7 @@
 
 Workflows in [.github/workflows](../.github/workflows). Tests of their structure and of the deploy script: `python -m unittest discover -s docker/tools -p "test_*.py"`.
 
-Workflow: [.github/workflows/ci-cd.yml](../.github/workflows/ci-cd.yml), one file. On pull requests to `main` it verifies and builds; on a push to `main` (or a manual run on `main`) it also releases.
+Workflow: [.github/workflows/ci-cd.yml](../.github/workflows/ci-cd.yml), one file. On pull requests to `main` it verifies and builds; on a push to `main` (or a manual run on `main`) it also releases. A push that changes only `docs/**` or `*.md` files does not run at all, so a documentation merge releases nothing; pull requests and mixed pushes run in full.
 
 | Job | Runs on | What it does |
 |---|---|---|
