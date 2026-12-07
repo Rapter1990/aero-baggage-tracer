@@ -23,7 +23,7 @@ Sources of truth: [BUSINESS_RULES.md](BUSINESS_RULES.md) and [ACCEPTANCE_TESTS.m
 |----------|--------------|------|
 | AT-01 | #9 | `RegistrationAcceptanceTest` |
 | AT-02 | #9 | `RegistrationAcceptanceTest` (also under 8 parallel registrations of one tag) |
-| AT-03 | #9, #10 | journey side: `ScanAcceptanceTest` (same Idempotency-Key); stream side: `ScanAnomalyTest` (one scan delivered three times counts once); consumers: `RiskEventHandlerTest`, `CapacityEventHandlerTest`, `ScanAnomalyHandlerTest` |
+| AT-03 | #9, #10 | journey side: `ScanAcceptanceTest` (same Idempotency-Key); stream side: `ScanDeduplicationTest`, `ScanAnomalyTest` (one scan delivered three times counts once); consumers: `RiskEventHandlerTest`, `CapacityEventHandlerTest`, `ScanAnomalyHandlerTest` |
 | AT-04 | #9, #10 | journey side: `ScanAcceptanceTest` (ordered by event time); stream side: `LateEventGraceTest` |
 | AT-05 | #9 | `ScanAcceptanceTest`; input data: `ReplayDatasetTest` |
 | AT-06 | #10 | `AcceptanceScenariosTest` |
@@ -57,7 +57,7 @@ Sources of truth: [BUSINESS_RULES.md](BUSINESS_RULES.md) and [ACCEPTANCE_TESTS.m
 | Integration | Spring Boot, Testcontainers (PostgreSQL, Kafka, Redis, Elasticsearch) | every service that owns data or consumes events, except risk-streams-service (topology tests above) |
 | Concurrency | real database, parallel callers | AT-09 (one case from two attempts), AT-11 and AT-19 (50 requests, 10 slots) |
 | Security | role by endpoint, token verification, token forwarding at the gateway | AT-15, AT-16 |
-| Outbound HTTP | a stub server | `CapacitySagaTest` (timeouts and errors of the `@HttpExchange` capacity client), `HttpSourceExportClientTest` (error answers of the export client) |
+| Outbound HTTP | a stub server | `CapacitySagaTest` (timeouts and errors of the `@HttpExchange` capacity client), `HttpSourceExportClientTest` (the export client: error answers and the read timeout) |
 | Delivery | Python `unittest` | AT-23, AT-24, this table |
 
-**Coverage gate.** Each module with domain or application code fails `mvn verify` below 80 % line coverage (`jacoco:check`; the api-gateway asks for 90 % lines and 60 % branches). `discovery-server` and `config-server` hold only bootstrap and configuration and have no gate. CI shows the coverage of every module in the job summary and uploads the reports.
+**Coverage gate.** Every module with Java code fails `mvn verify` below 80 % line coverage (`jacoco:check`; the api-gateway asks for 90 % lines and 60 % branches). The `main` classes of the applications are left out. CI shows the coverage of every module in the job summary and uploads the reports.

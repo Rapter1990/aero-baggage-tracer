@@ -17,18 +17,24 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.boot.context.properties.source.MapConfigurationPropertySource;
 import org.springframework.mock.env.MockEnvironment;
+import org.springframework.web.client.ResourceAccessException;
 
 /**
  * The HTTP client of the export endpoints against a stand-in server: it only sends {@code GET}s,
@@ -45,6 +51,9 @@ class HttpSourceExportClientTest {
   private volatile String casesBody;
   private volatile String bagsBody;
   private volatile int status = 200;
+
+  /** While set, the server holds every answer back until the latch is released. */
+  private volatile CountDownLatch holdBack;
 
   private static final String EMPTY_PAGE =
       "{\"success\":true,\"data\":{\"items\":[],\"nextAfter\":null}}";
@@ -69,10 +78,23 @@ class HttpSourceExportClientTest {
               exchange.getRequestMethod(),
               exchange.getRequestURI().toString(),
               exchange.getRequestHeaders().getFirst("X-Service-Token")));
+      awaitRelease();
       byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
       exchange.getResponseHeaders().set("Content-Type", "application/json");
       exchange.sendResponseHeaders(status, bytes.length);
       exchange.getResponseBody().write(bytes);
+    }
+  }
+
+  private void awaitRelease() {
+    CountDownLatch latch = holdBack;
+    if (latch == null) {
+      return;
+    }
+    try {
+      latch.await(30, TimeUnit.SECONDS);
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
     }
   }
 
@@ -81,6 +103,11 @@ class HttpSourceExportClientTest {
   }
 
   private HttpSourceExportClient client(String token, String profile, int maxPageBytes) {
+    return client(token, profile, maxPageBytes, Duration.ofSeconds(30));
+  }
+
+  private HttpSourceExportClient client(
+      String token, String profile, int maxPageBytes, Duration readTimeout) {
     String url = "http://127.0.0.1:" + server.getAddress().getPort();
     SearchProperties properties =
         new Binder(
@@ -89,6 +116,7 @@ class HttpSourceExportClientTest {
                         "aerotrace.search.export.journey-url", url,
                         "aerotrace.search.export.recovery-url", url,
                         "aerotrace.search.export.service-token", token,
+                        "aerotrace.search.export.read-timeout", readTimeout.toString(),
                         "aerotrace.search.export.max-page-bytes", String.valueOf(maxPageBytes))))
             .bindOrCreate("aerotrace.search", SearchProperties.class);
     MockEnvironment environment = new MockEnvironment();
@@ -268,5 +296,22 @@ class HttpSourceExportClientTest {
     assertThatThrownBy(() -> client("t", "test", 1_000).cases(null, 10))
         .isInstanceOf(SourceExportException.class)
         .hasMessage("export page larger than the maximum");
+  }
+
+  @Test
+  @Timeout(20)
+  @DisplayName("an owner that does not answer within read-timeout fails the call")
+  void slowOwnerTimesOut() {
+    casesBody = EMPTY_PAGE;
+    holdBack = new CountDownLatch(1);
+    try {
+      HttpSourceExportClient impatient = client("t", "test", 1_000, Duration.ofMillis(200));
+
+      assertThatThrownBy(() -> impatient.cases(null, 10))
+          .isInstanceOf(ResourceAccessException.class)
+          .hasRootCauseInstanceOf(HttpTimeoutException.class);
+    } finally {
+      holdBack.countDown();
+    }
   }
 }
