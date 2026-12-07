@@ -60,4 +60,4 @@ Sources of truth: [BUSINESS_RULES.md](BUSINESS_RULES.md) and [ACCEPTANCE_TESTS.m
 | Outbound HTTP | a stub server | `CapacitySagaTest` (timeouts and errors of the `@HttpExchange` capacity client), `HttpSourceExportClientTest` (the export client: error answers and the read timeout) |
 | Delivery | Python `unittest` | AT-23, AT-24, this table |
 
-**Coverage gate.** Every module with Java code fails `mvn verify` below 80 % line coverage (`jacoco:check`; the api-gateway asks for 90 % lines and 60 % branches). The `main` classes of the applications are left out. CI shows the coverage of every module in the job summary and uploads the reports.
+**Coverage gate.** Every module with Java code fails `mvn verify` below 80 % line coverage (`jacoco:check`; the api-gateway asks for 90 % lines and 60 % branches). The services leave their application's `main` class out of the gate; the api-gateway counts it. The table in CI leaves out the same classes as the gates. CI shows the coverage of every module in the job summary and uploads the reports.

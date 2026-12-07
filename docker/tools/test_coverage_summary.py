@@ -32,6 +32,18 @@ class CoverageSummaryTest(unittest.TestCase):
         self.assertEqual("| b-service | 80.0 % | 75.0 % |", lines[4])
         self.assertEqual("| **Total** | 78.6 % | 75.0 % |", lines[5])
 
+    def test_leaves_out_the_classes_the_modules_gate_leaves_out(self):
+        with tempfile.TemporaryDirectory() as root:
+            report(root, "a-service", "a,com.a,AApplication,0,0,0,0,2,1", "a,com.a,Rule,0,0,0,0,0,4")
+            (Path(root) / "a-service" / "pom.xml").write_text(
+                "<exclude>org.hibernate:*</exclude>\n<exclude>com/a/AApplication.class</exclude>\n",
+                encoding="utf-8",
+            )
+
+            lines = coverage_summary.table(Path(root)).splitlines()
+
+        self.assertEqual("| a-service | 100.0 % | n/a |", lines[3])
+
     def test_says_so_when_there_is_no_report(self):
         with tempfile.TemporaryDirectory() as root:
             self.assertIn("No JaCoCo report", coverage_summary.table(Path(root)))
