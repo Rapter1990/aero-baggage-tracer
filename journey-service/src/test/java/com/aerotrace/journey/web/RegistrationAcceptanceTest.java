@@ -29,6 +29,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 class RegistrationAcceptanceTest extends AbstractApiTest {
 
   @Test
+  @DisplayName("AT-01 a registered bag's journey returns its itinerary legs in order")
   void aBagIsRegisteredWithItsItineraryAndHasAnEmptyJourney() throws Exception {
     String passenger = newPassengerRef();
     String bagTag = newBagTag();
@@ -48,6 +49,10 @@ class RegistrationAcceptanceTest extends AbstractApiTest {
         .andExpect(jsonPath("$.data.bagTag").value(bagTag))
         .andExpect(jsonPath("$.data.latestState").doesNotExist())
         .andExpect(jsonPath("$.data.itinerary.length()").value(2))
+        .andExpect(jsonPath("$.data.itinerary[0].legNo").value(1))
+        .andExpect(jsonPath("$.data.itinerary[0].origin").value("IST"))
+        .andExpect(jsonPath("$.data.itinerary[1].legNo").value(2))
+        .andExpect(jsonPath("$.data.itinerary[1].destination").value("LHR"))
         .andExpect(jsonPath("$.data.history.length()").value(0));
   }
 
@@ -64,6 +69,7 @@ class RegistrationAcceptanceTest extends AbstractApiTest {
   }
 
   @Test
+  @DisplayName("AT-02 an existing bag tag is refused with 409 BAG_TAG_DUPLICATE")
   void aSecondRegistrationOfTheSameTagIsAConflict() throws Exception {
     String bagTag = newBagTag();
     registerBag(registration(bagTag, newPassengerRef()), as(Role.AGENT))

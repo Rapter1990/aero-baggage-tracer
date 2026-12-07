@@ -452,8 +452,8 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - Traceability table mapping AT-01…AT-24 to tests.
 
 **Acceptance criteria**
-- [ ] Coverage report published in CI.
-- [ ] Every AT-xx mapped to an automated test or documented demo.
+- [x] Coverage report published in CI.
+- [x] Every AT-xx mapped to an automated test or documented demo.
 
 ---
 

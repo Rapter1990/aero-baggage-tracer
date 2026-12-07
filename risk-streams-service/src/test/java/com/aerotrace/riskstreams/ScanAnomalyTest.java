@@ -22,7 +22,7 @@ class ScanAnomalyTest {
   }
 
   @Test
-  @DisplayName("two rejected transitions are not an anomaly")
+  @DisplayName("BR-03 two rejected transitions are not an anomaly")
   void twoRejectionsAreNotEnough() {
     // UNVERIFIED against case study
     try (TopologyHarness h = new TopologyHarness()) {
@@ -133,7 +133,7 @@ class ScanAnomalyTest {
   }
 
   @Test
-  @DisplayName("a duplicate scan (same scanEventId) is counted once")
+  @DisplayName("AT-03 a duplicate scan (same scanEventId) is counted once")
   void duplicateScanIsCountedOnce() {
     // UNVERIFIED against case study
     try (TopologyHarness h = new TopologyHarness()) {

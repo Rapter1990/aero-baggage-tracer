@@ -180,6 +180,13 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("sonarqube-results", verify)
         self.assertIn("GITHUB_STEP_SUMMARY", verify)
 
+    def test_the_coverage_per_module_is_in_the_job_summary_even_when_tests_fail(self):
+        verify = self.jobs["verify"]
+        self.assertRegex(
+            verify,
+            r"if: \$\{\{ !cancelled\(\) \}\}\s*\n\s+run: python3 docker/tools/coverage_summary\.py >> \"\$GITHUB_STEP_SUMMARY\"",
+        )
+
     def test_sonarqube_is_stopped_even_when_the_gate_fails(self):
         self.assertRegex(self.jobs["verify"], r"if: always\(\)\s*\n\s+run: docker compose -f docker-compose-local.yml rm -sf sonarqube")
 

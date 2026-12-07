@@ -21,8 +21,9 @@ on:
     branches:
       - main
     # A merge that changes only documentation releases nothing: no image reads these files (.dockerignore
-    # keeps them out too) and no test does. Pull requests still run every check, and a merge that also
-    # touches code runs in full. Anything the deploy reads (docker/, observability/, compose files) is not listed.
+    # keeps them out too). The one test that reads them (test_traceability.py) runs on the pull request,
+    # which still runs every check, and a merge that also touches code runs in full. Anything the deploy
+    # reads (docker/, observability/, compose files) is not listed.
     paths-ignore:
       - "docs/**"
       - "**/*.md"
@@ -106,6 +107,10 @@ jobs:
               echo "| $module ($(basename "$dir")) | $t | $f | $e | $s |"
             done
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Coverage report in the job summary
+        if: ${{ !cancelled() }}
+        run: python3 docker/tools/coverage_summary.py >> "$GITHUB_STEP_SUMMARY"
 
       - name: Start SonarQube
         run: docker compose -f docker-compose-local.yml up -d sonarqube

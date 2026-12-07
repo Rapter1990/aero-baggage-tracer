@@ -176,6 +176,7 @@ class ScanAcceptanceTest extends AbstractApiTest {
   }
 
   @Test
+  @DisplayName("AT-03 a scan submitted twice is one journey change")
   void repeatingTheIdempotencyKeyReturnsTheOriginalAndCreatesNothingNew() throws Exception {
     String bagTag = registeredBag(newPassengerRef());
     String key = newKey();
@@ -344,6 +345,26 @@ class ScanAcceptanceTest extends AbstractApiTest {
   }
 
   @Test
+  @DisplayName("AT-04 a late scan inside the grace is placed by event time, not arrival order")
+  void aLateScanInsideTheGraceIsOrderedByWhenItHappened() throws Exception {
+    String bagTag = registeredBag(newPassengerRef());
+
+    scan(barcodeScan(bagTag, "IST", "LOADED", 1, minutesAgo(1)), newKey(), as(SCANNER))
+        .andExpect(status().isAccepted());
+    // Arrives second and has the higher device sequence, but happened first, inside the grace.
+    scan(barcodeScan(bagTag, "IST", "CHECK_IN", 2, minutesAgo(5)), newKey(), as(SCANNER))
+        .andExpect(status().isAccepted())
+        .andExpect(jsonPath("$.data.lateEvent").value(false));
+
+    journey(bagTag, as(Role.AGENT))
+        .andExpect(jsonPath("$.data.history[0].checkpoint").value("CHECK_IN"))
+        .andExpect(jsonPath("$.data.history[0].lateEvent").value(false))
+        .andExpect(jsonPath("$.data.history[1].checkpoint").value("LOADED"))
+        .andExpect(jsonPath("$.data.latestState.checkpoint").value("LOADED"));
+  }
+
+  @Test
+  @DisplayName("AT-05 a scan older than the grace is kept in the audit and flagged LATE_EVENT")
   void aScanOlderThanTheGraceOnArrivalIsFlaggedLateButStillAccepted() throws Exception {
     String bagTag = registeredBag(newPassengerRef());
 
@@ -363,6 +384,7 @@ class ScanAcceptanceTest extends AbstractApiTest {
   }
 
   @Test
+  @DisplayName("BR-06 an event past the grace stays in the history but never replaces the state")
   void anOlderScanNeverReplacesANewerStateButStaysInTheHistory() throws Exception {
     String bagTag = registeredBag(newPassengerRef());
 

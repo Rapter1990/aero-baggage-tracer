@@ -35,7 +35,7 @@ class LateEventGraceTest {
   }
 
   @Test
-  @DisplayName("a record exactly at the grace edge is accepted into the anomaly window")
+  @DisplayName("AT-04 a record exactly at the grace edge is accepted into the anomaly window")
   void recordAtGraceEdgeIsAccepted() {
     // UNVERIFIED against case study
     try (TopologyHarness h = new TopologyHarness()) {
@@ -51,7 +51,7 @@ class LateEventGraceTest {
   }
 
   @Test
-  @DisplayName("a record 1 ms past the grace edge is excluded from the anomaly window and counted")
+  @DisplayName("a record 1 ms past the grace edge is left out of the anomaly window and counted")
   void recordPastGraceIsExcludedFromAnomaly() {
     // UNVERIFIED against case study
     try (TopologyHarness h = new TopologyHarness()) {

@@ -12,6 +12,7 @@ import java.util.Date;
 import java.util.List;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.JsonNode;
 
@@ -57,6 +58,7 @@ class GatewaySecurityTest extends GatewayTestBase {
 
   /** AT-16: an expired JWT is rejected with 401. */
   @Test
+  @DisplayName("AT-16 an expired JWT answers 401")
   void expiredTokenIs401() {
     Instant past = Instant.now().minusSeconds(3600);
     JWTClaimsSet expired =
@@ -118,6 +120,7 @@ class GatewaySecurityTest extends GatewayTestBase {
 
   /** AT-16: a valid token without the required role is rejected with 403. */
   @Test
+  @DisplayName("AT-16 a role that is not allowed answers 403")
   void wrongRoleIs403ApiError() {
     assertProblem(get("/api/v1/admin/x", token("PASSENGER")), 403, "ACCESS_DENIED");
   }

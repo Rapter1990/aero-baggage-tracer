@@ -10,57 +10,48 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Tag;
 import org.junit.jupiter.api.Test;
 
+/**
+ * Redelivered scans. Applying a scan twice rarely shows in the risk level, so these tests watch the
+ * effects that do add up (rejected transitions, late records): both fail without deduplication.
+ */
 class ScanDeduplicationTest {
 
   @Test
-  @DisplayName("a redelivered scan produces no output and no state change")
+  @DisplayName("AT-03 a redelivered scan counts once, even under a new envelope eventId")
   @Tag("unverified-spec")
-  void duplicateHasNoEffect() {
-    // UNVERIFIED against case study (relies on BR-02 for the risk outputs)
+  void aRedeliveredRejectionIsNotCountedAgain() {
+    // UNVERIFIED against case study (relies on BR-03 for what counts as a rejection)
     try (TopologyHarness h = new TopologyHarness()) {
-      ScanBuilder high = h.scan(Checkpoint.CHECK_IN, at("10:00:00")).departure(at("10:15:00"));
-      ScanBuilder loaded = h.scan(Checkpoint.LOADED, at("10:01:00")).departure(at("10:15:00"));
-      h.pipe(high, loaded);
-      assertThat(h.risk()).hasSize(2);
+      h.pipe(h.scan(Checkpoint.LOADED, at("10:00:00")));
+      ScanBuilder rejected = h.scan(Checkpoint.CHECK_IN, at("10:01:00"));
+      h.pipe(rejected);
 
-      // Redeliver the CHECK_IN: were it applied, the leg would not change anyway, so also
-      // redeliver the LOADED and check nothing is emitted and the leg stays cleared.
-      h.pipe(high.redelivery(), loaded.redelivery());
-      assertThat(h.risk()).isEmpty();
+      // redelivery() keeps the scanEventId and changes the envelope eventId. Counted again, these
+      // two would make three rejections and raise an anomaly.
+      h.pipe(rejected.redelivery());
+      h.pipe(rejected.redelivery());
+
       assertThat(h.anomalies()).isEmpty();
       assertThat(h.deadLetters()).isEmpty();
-      assertThat(h.gauge(RiskStreamsMetrics.BAGGAGE_RISK_HIGH)).isZero();
     }
   }
 
   @Test
-  @DisplayName("a duplicate does not re-apply a state change after later scans")
+  @DisplayName("a redelivered late scan is counted as late once")
   @Tag("unverified-spec")
-  void duplicateDoesNotRollBackState() {
-    // UNVERIFIED against case study (relies on BR-02)
+  void aRedeliveredLateScanIsCountedOnce() {
+    // UNVERIFIED against case study
     try (TopologyHarness h = new TopologyHarness()) {
-      ScanBuilder first = h.scan(Checkpoint.CHECK_IN, at("10:00:00")).departure(at("10:15:00"));
-      h.pipe(first);
-      h.pipe(h.scan(Checkpoint.LOADED, at("10:01:00")).departure(at("10:15:00")));
-      assertThat(h.risk()).hasSize(2);
+      // Stream time is capped at the wall clock, so the clock has to reach 10:20 first.
+      h.advanceTo(at("10:20:00"));
+      h.pipe(h.scan(Checkpoint.LOADED, at("10:20:00")));
+      ScanBuilder late = h.scan(Checkpoint.CHECK_IN, at("10:00:00"));
+      h.pipe(late);
+      assertThat(h.counter(RiskStreamsMetrics.LATE_RECORDS)).isEqualTo(1);
 
-      // Were the old CHECK_IN applied again it could flip the leg back; it must not.
-      h.pipe(first.redelivery());
+      h.pipe(late.redelivery());
 
-      assertThat(h.risk()).isEmpty();
-      assertThat(h.gauge(RiskStreamsMetrics.BAGGAGE_RISK_HIGH)).isZero();
-    }
-  }
-
-  @Test
-  @DisplayName("dedup is keyed on scanEventId, not on the envelope eventId")
-  void keyedOnScanEventId() {
-    try (TopologyHarness h = new TopologyHarness()) {
-      ScanBuilder first = h.scan(Checkpoint.CHECK_IN, at("10:00:00")).departure(at("10:15:00"));
-      // Same scanEventId, different envelope eventId: still a duplicate.
-      h.pipe(first, first.redelivery());
-
-      assertThat(h.risk()).hasSize(1);
+      assertThat(h.counter(RiskStreamsMetrics.LATE_RECORDS)).isEqualTo(1);
     }
   }
 }
