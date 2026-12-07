@@ -1,20 +1,31 @@
 package com.aerotrace.capacity.web;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.request;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.aerotrace.capacity.base.AbstractCapacityTest;
 import com.aerotrace.common.security.Role;
+import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -38,28 +49,46 @@ class SecurityMatrixTest extends AbstractCapacityTest {
     return HOLD.formatted(UUID.randomUUID(), UUID.randomUUID());
   }
 
-  @Test
-  @DisplayName("AT-16 no token answers 401 and a passenger 403 on every capacity endpoint")
-  void noTokenAndPassenger() throws Exception {
-    mockMvc
-        .perform(post(RESERVATIONS).contentType(MediaType.APPLICATION_JSON).content(hold()))
-        .andExpect(status().isUnauthorized());
-    mockMvc
-        .perform(delete(RESERVATIONS + "/{id}", UUID.randomUUID()))
-        .andExpect(status().isUnauthorized());
-    mockMvc.perform(get(RESOURCES)).andExpect(status().isUnauthorized());
+  static Stream<Arguments> matrix() {
+    record Endpoint(HttpMethod method, String path, Set<Role> allowed) {}
+    Set<Role> staff = EnumSet.of(Role.AGENT, Role.DISPATCHER, Role.ADMIN);
+    String hold = RESERVATIONS + "/" + UUID.randomUUID();
+    List<Endpoint> endpoints =
+        List.of(
+            new Endpoint(HttpMethod.POST, RESERVATIONS, staff),
+            new Endpoint(HttpMethod.DELETE, hold, staff),
+            new Endpoint(HttpMethod.PUT, hold + "/confirmation", staff),
+            new Endpoint(HttpMethod.GET, RESOURCES, staff),
+            new Endpoint(HttpMethod.GET, RESOURCES + "/LEG-SEC", staff),
+            new Endpoint(HttpMethod.PUT, RESOURCES + "/LEG-SEC", EnumSet.of(Role.ADMIN)));
+    List<Arguments> cells = new ArrayList<>();
+    for (Endpoint e : endpoints) {
+      cells.add(Arguments.of(e.method(), e.path(), null, false));
+      for (Role role : Role.values()) {
+        cells.add(Arguments.of(e.method(), e.path(), role, e.allowed().contains(role)));
+      }
+    }
+    return cells.stream();
+  }
 
-    mockMvc
-        .perform(
-            post(RESERVATIONS)
-                .with(as(Role.PASSENGER))
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(hold()))
-        .andExpect(status().isForbidden());
-    mockMvc
-        .perform(delete(RESERVATIONS + "/{id}", UUID.randomUUID()).with(as(Role.PASSENGER)))
-        .andExpect(status().isForbidden());
-    mockMvc.perform(get(RESOURCES).with(as(Role.PASSENGER))).andExpect(status().isForbidden());
+  @ParameterizedTest(name = "{0} {1} as {2}: allowed={3}")
+  @MethodSource("matrix")
+  @DisplayName("AT-16 role by endpoint: no token is 401, a role that is not allowed is 403")
+  void roleByEndpoint(HttpMethod method, String path, Role role, boolean allowed) throws Exception {
+    var call = request(method, path).contentType(MediaType.APPLICATION_JSON).content("{}");
+    if (role != null) {
+      call.with(as(role));
+    }
+
+    int answer = mockMvc.perform(call).andReturn().getResponse().getStatus();
+
+    if (role == null) {
+      assertThat(answer).isEqualTo(401);
+    } else if (allowed) {
+      assertThat(answer).isNotIn(401, 403).isLessThan(500);
+    } else {
+      assertThat(answer).isEqualTo(403);
+    }
   }
 
   @Test

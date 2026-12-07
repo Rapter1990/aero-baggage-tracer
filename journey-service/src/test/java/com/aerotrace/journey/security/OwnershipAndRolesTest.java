@@ -9,6 +9,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.aerotrace.common.security.Role;
 import com.aerotrace.journey.base.AbstractApiTest;
 import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -20,6 +21,7 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 class OwnershipAndRolesTest extends AbstractApiTest {
 
   @Test
+  @DisplayName("AT-15 a passenger cannot query another passenger's bag")
   void aPassengerSeesTheirOwnBagAndNobodyElses() throws Exception {
     String alice = newPassengerRef();
     String bob = newPassengerRef();

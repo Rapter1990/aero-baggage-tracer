@@ -26,7 +26,7 @@ class LegRiskTest {
     "1, true",
     "14400, false"
   })
-  @DisplayName("threshold boundary: HIGH only when strictly below the threshold")
+  @DisplayName("BR-02 threshold boundary: HIGH only when strictly below the threshold")
   void thresholdBoundary(long secondsToDeparture, boolean expectHigh) {
     // UNVERIFIED against case study
     try (TopologyHarness h = new TopologyHarness()) {
