@@ -64,6 +64,21 @@ class PacingTest(unittest.TestCase):
         self.assertEqual((None, False), (only.status, only.ok))
 
 
+class GiveUpTest(unittest.TestCase):
+    def test_a_stack_that_stopped_answering_ends_the_run(self):
+        sent = []
+
+        def refused():
+            sent.append(1)
+            raise OSError("connection refused")
+
+        with self.assertRaises(load_test.Failure):
+            load_test.run_open_model(
+                [(n / 1000, "scan", refused) for n in range(500)], workers=1, give_up_after=10
+            )
+        self.assertLess(len(sent), 500)
+
+
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 

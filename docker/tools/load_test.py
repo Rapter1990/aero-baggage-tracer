@@ -69,7 +69,7 @@ def arrivals(rate, seconds):
     return [number / rate for number in range(round(rate * seconds))]
 
 
-def run_open_model(schedule, workers):
+def run_open_model(schedule, workers, give_up_after=200):
     """Sends (offset, kind, call) at its time whether or not earlier calls have answered.
 
     At most `workers` calls are in flight; a call due beyond that waits, and the wait is latency.
@@ -77,24 +77,40 @@ def run_open_model(schedule, workers):
     The latency of a sample is counted from the time it was due, not from the time it was sent, so a
     stall of the system (or of this script) shows in the numbers instead of slowing the load down.
     call() returns (HTTP status, whether the answer was the expected one).
+
+    After `give_up_after` failures in a row the stack is taken to be gone and Failure is raised:
+    otherwise the queued requests would each wait out their timeout, for hours.
     """
     samples = []
+    failures_in_a_row = 0
+    gone = threading.Event()
     start = time.perf_counter()
 
     def one(offset, kind, call):
+        nonlocal failures_in_a_row
+        if gone.is_set():
+            return
         try:
             status, ok = call()
         except Exception:  # noqa: BLE001 (a failed request is a result, not a crash)
             status, ok = None, False
         done = time.perf_counter() - start
         samples.append(Sample(kind, offset, done - offset, done, status, ok))
+        # Unlocked: a count that is off by a few does not matter here.
+        failures_in_a_row = 0 if ok else failures_in_a_row + 1
+        if failures_in_a_row >= give_up_after:
+            gone.set()
 
     with ThreadPoolExecutor(max_workers=workers) as pool:
         for offset, kind, call in sorted(schedule, key=lambda item: item[0]):
             delay = start + offset - time.perf_counter()
             if delay > 0:
                 time.sleep(delay)
+            if gone.is_set():
+                break
             pool.submit(one, offset, kind, call)
+    if gone.is_set():
+        raise Failure(f"the stack stopped answering: {give_up_after} requests in a row failed")
     return samples
 
 
