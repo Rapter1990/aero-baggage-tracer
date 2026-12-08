@@ -14,6 +14,7 @@ Java 25 / Spring Boot microservices for tracing airport baggage.
 | [Rate limits](#rate-limits-and-lockout-of-the-authentication-endpoints) | Gateway limits and login lockout |
 | [Known limitations](#known-limitations-of-the-identity-service) | Weak spots of identity-service |
 | [CI/CD](docs/CI-CD.md) | GitHub Actions, SonarQube gate, publishing, rollback, smoke test |
+| [Performance](docs/performance.md) | The 100 scans/s load test, its limits and results |
 | [Observability](#observability-opentelemetry-collector-tempo-loki-prometheus-grafana) | Traces, metrics, logs, dashboards |
 
 Work items are in [docs/issues/GITHUB_ISSUES.md](docs/issues/GITHUB_ISSUES.md). Step-by-step commands for implementing one issue are in [docs/issues/IMPLEMENTATION-GUIDE.md](docs/issues/IMPLEMENTATION-GUIDE.md).
