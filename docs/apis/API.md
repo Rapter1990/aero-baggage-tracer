@@ -31,7 +31,7 @@ On any gateway path, the gateway answers these itself when it gets no answer fro
 
 | Answer | When | Retry |
 |---|---|---|
-| `503 SERVICE_UNAVAILABLE` | No instance of the service (e.g. just after it started, before the gateway's copy of the Eureka registry lists it), or no connection to it (refused or not opened in time, e.g. a stale registry entry while it restarts) | Safe shortly: the request was not delivered |
+| `503 SERVICE_UNAVAILABLE` | No instance of the service (e.g. just after it started, before the gateway's copy of the Eureka registry lists it), or no connection to it (refused or not opened in time, e.g. a stale registry entry while it restarts), or all 50 connections to it stayed busy for 2 s | Safe shortly: the request was not delivered |
 | `502 BAD_GATEWAY` | No valid answer, e.g. the connection was closed or reset, also partway through an answer of which nothing had been passed on yet | Not known to be safe: the request may have been processed |
 | `504 GATEWAY_TIMEOUT` | Connected, but no answer within the read timeout (30s), or the answer stalled that long before any of it was passed on | Not known to be safe: the request may have been processed |
 | The connection is closed early, after the status was sent | The service failed after part of its answer was already on the way. The gateway adds nothing and does not finish the response, so an HTTP/1.1 client sees it as incomplete, even with status `200` | Not known to be safe: the request may have been processed |

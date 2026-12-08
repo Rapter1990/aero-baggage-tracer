@@ -320,7 +320,7 @@ Compose publishes the direct ports. Each service has `/actuator/health` and `/v3
 
 | Gateway answer | When |
 |---|---|
-| `503` `SERVICE_UNAVAILABLE` | The request was not delivered. The gateway has no instance of the target service (e.g. until its copy of the Eureka registry lists a service that just started), or cannot connect to it (e.g. the registry still lists an instance that stopped). Retry shortly |
+| `503` `SERVICE_UNAVAILABLE` | The request was not delivered. The gateway has no instance of the target service (e.g. until its copy of the Eureka registry lists a service that just started), or cannot connect to it (e.g. the registry still lists an instance that stopped), or all 50 of its connections to that instance stayed busy for 2 s. Retry shortly |
 | `502` `BAD_GATEWAY` | No valid answer, e.g. the connection was closed or reset, also partway through an answer of which nothing had been passed on yet. The request may have been processed |
 | `504` `GATEWAY_TIMEOUT` | Connected, but no answer within the read timeout (30s), or the answer stalled that long before any of it was passed on. The request may have been processed |
 | The connection is closed early | The service failed after part of its answer was already on the way. The status (for example `200`) has been sent and cannot change, so the gateway adds nothing and closes the connection without finishing the response |
