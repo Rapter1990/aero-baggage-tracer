@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.apache.hc.client5.http.ConnectTimeoutException;
+import org.apache.hc.core5.http.ConnectionRequestTimeoutException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -34,7 +35,7 @@ import org.springframework.web.client.ResourceAccessException;
  *   <li>{@code 503 SERVICE_UNAVAILABLE}: the request was not delivered, either because an {@code
  *       lb://} route has no instance (the load balancer filter reports that as an {@link
  *       HttpServerErrorException} with status 503) or because no connection to the instance could
- *       be opened.
+ *       be opened, or none became free in time.
  *   <li>{@code 504 GATEWAY_TIMEOUT}: connected, but no answer within the read timeout.
  *   <li>{@code 502 BAD_GATEWAY}: any other I/O failure, such as a connection that was closed or
  *       reset without an answer.
@@ -123,6 +124,8 @@ class GatewayExceptionHandler extends BaseExceptionHandler {
     return cause instanceof ConnectException
         || cause instanceof ConnectTimeoutException
         || cause instanceof NoRouteToHostException
+        // No connection became free in time, so the request never left the gateway.
+        || cause instanceof ConnectionRequestTimeoutException
         || cause instanceof UnknownHostException;
   }
 

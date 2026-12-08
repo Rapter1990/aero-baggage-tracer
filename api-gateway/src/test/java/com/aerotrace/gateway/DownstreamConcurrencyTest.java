@@ -22,7 +22,8 @@ import org.junit.jupiter.api.Test;
  */
 class DownstreamConcurrencyTest extends GatewayTestBase {
 
-  private static final int CALLS = 20;
+  /** Above both of the HTTP client's defaults: 5 to a service, 25 in all. */
+  private static final int CALLS = 30;
 
   private static RSAKey key;
 
@@ -35,20 +36,32 @@ class DownstreamConcurrencyTest extends GatewayTestBase {
   void slowCallsToOneServiceDoNotQueueBehindEachOther() {
     long start = System.nanoTime();
 
-    List<Integer> statuses;
-    try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
-      List<CompletableFuture<Integer>> answers =
-          IntStream.range(0, CALLS)
-              .mapToObj(
-                  call -> CompletableFuture.supplyAsync(() -> slowCall().statusCode(), callers))
-              .toList();
-      statuses = answers.stream().map(CompletableFuture::join).toList();
-    }
+    List<Integer> statuses = slowCallsAtOnce(CALLS);
     Duration took = Duration.ofNanos(System.nanoTime() - start);
 
     assertThat(statuses).hasSize(CALLS).containsOnly(200);
-    // The stub takes 3 seconds a call: side by side that is about 3 s, 5 at a time 12 s.
+    // The stub takes 3 seconds a call: side by side that is about 3 s, 5 at a time 18 s.
     assertThat(took).isLessThan(Duration.ofSeconds(8));
+  }
+
+  @Test
+  void aCallThatGetsNoConnectionIsRefusedSoonAsNotDelivered() {
+    // The stub holds a connection for 3 s, longer than a call waits for a free one (2 s).
+    List<Integer> statuses = slowCallsAtOnce(60);
+
+    assertThat(statuses).filteredOn(status -> status == 200).hasSize(50);
+    assertThat(statuses).filteredOn(status -> status == 503).hasSize(10);
+  }
+
+  private List<Integer> slowCallsAtOnce(int calls) {
+    try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+      List<CompletableFuture<Integer>> answers =
+          IntStream.range(0, calls)
+              .mapToObj(
+                  call -> CompletableFuture.supplyAsync(() -> slowCall().statusCode(), callers))
+              .toList();
+      return answers.stream().map(CompletableFuture::join).toList();
+    }
   }
 
   private HttpResponse<String> slowCall() {
