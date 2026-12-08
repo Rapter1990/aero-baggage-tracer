@@ -19,7 +19,7 @@ class ScanPlanTest(unittest.TestCase):
         previous = {}
         for index in range(30):
             step = load_test.scan_step(index, bags=3)
-            leg = load_test.leg_of(step)
+            leg = 1 if step.sequence <= len(load_test.FIRST_LEG) else 2
             if (step.bag, leg) in previous:
                 self.assertGreaterEqual(
                     order.index(step.checkpoint), order.index(previous[step.bag, leg])
@@ -95,9 +95,52 @@ class ClientTest(unittest.TestCase):
             self.assertEqual((202, {"n": number}), (status, body["data"]))
 
 
+class _Stub:
+    """Answers every read from a fixed table of path to (status, data)."""
+
+    def __init__(self, answers):
+        self.answers = answers
+
+    def request(self, method, path, body, headers):
+        status, data = self.answers[path]
+        return status, {"data": data}
+
+
+class AfterTheLoadTest(unittest.TestCase):
+    accepted = [("1", 1, ("IST", "CHECK_IN")), ("1", 2, ("IST", "SORTING"))]
+
+    def journey(self, *sequences, status=200):
+        history = [{"deviceSequence": number} for number in sequences]
+        return _Stub({"/api/v1/bags/1/journey": (status, {"history": history})})
+
+    def search(self, airport, checkpoint):
+        item = {"latestScan": {"airport": airport, "checkpoint": checkpoint}}
+        return _Stub({"/api/v1/search/bags?bagTag=1": (200, {"items": [item]})})
+
+    def test_an_unanswered_scan_in_the_history_cannot_hide_a_lost_one(self):
+        self.assertEqual(1, load_test.lost_scans(self.journey(1, 3), {}, self.accepted))
+        self.assertEqual(0, load_test.lost_scans(self.journey(1, 2), {}, self.accepted))
+
+    def test_an_unreadable_journey_is_reported_as_unverified(self):
+        self.assertIsNone(load_test.lost_scans(self.journey(status=503), {}, self.accepted))
+
+    def test_search_must_show_the_last_accepted_scan_of_a_bag(self):
+        behind = self.search("IST", "CHECK_IN")
+        current = self.search("IST", "SORTING")
+        self.assertEqual(1, load_test.stale_bags(behind, {}, self.accepted, seconds=0))
+        self.assertEqual(0, load_test.stale_bags(current, {}, self.accepted, seconds=0))
+
+    def test_an_empty_or_wrong_read_is_not_a_good_one(self):
+        self.assertFalse(load_test.read_is_good("search by tag", "1", 200, {"data": {"items": []}}))
+        self.assertFalse(load_test.read_is_good("read journey", "1", 200, {"data": {"bagTag": "2"}}))
+        self.assertTrue(load_test.read_is_good("read journey", "1", 200, {"data": {"bagTag": "1"}}))
+
+
 class VerdictTest(unittest.TestCase):
-    def results(self, samples, lost=0):
-        return load_test.evaluate(samples, rate=10, warmup=1, duration=2, lost_scans=lost)
+    def results(self, samples, lost=0, stale=0):
+        return load_test.evaluate(
+            samples, rate=10, warmup=1, duration=2, lost_scans=lost, stale_bags=stale
+        )
 
     def good(self):
         scans = [sample("scan", i / 10) for i in range(30)]
@@ -133,6 +176,18 @@ class VerdictTest(unittest.TestCase):
 
     def test_a_lost_scan_fails_the_run(self):
         self.assertFalse(self.results(self.good(), lost=1)["passed"])
+
+    def test_a_stall_that_catches_up_fails_the_run(self):
+        stalled = [sample("scan", 1.5, latency=1.2)]
+        self.assertFalse(self.results(self.good() + stalled)["passed"])
+
+    def test_a_search_index_left_behind_fails_the_run(self):
+        self.assertFalse(self.results(self.good(), stale=3)["passed"])
+
+    def test_checks_that_could_not_be_made_fail_but_keep_the_numbers(self):
+        results = self.results(self.good(), lost=None, stale=None)
+        self.assertFalse(results["passed"])
+        self.assertIn("could not verify", load_test.report(results, {}))
 
     def test_no_read_samples_is_a_failure_not_a_pass(self):
         scans = [sample("scan", i / 10) for i in range(30)]

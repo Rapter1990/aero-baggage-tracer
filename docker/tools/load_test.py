@@ -51,6 +51,8 @@ TRIP = FIRST_LEG + SECOND_LEG
 READ_KINDS = ("read journey", "search by tag", "search by airport")
 
 P95_READ_LIMIT = 0.400  # seconds
+P99_SCAN_LIMIT = 1.000  # seconds; catches a stall that the average rate would hide
+SEARCH_SECONDS = 60  # how long after the load search may take to show every last scan
 RATE_TOLERANCE = 0.99  # of the offered scan rate that must be accepted within the window
 FAILURE_LIMIT = 0.001  # of the requests of the measured window
 
@@ -62,10 +64,6 @@ def scan_step(index, bags):
     return Step(bag, checkpoint, airport, turn + 1)
 
 
-def leg_of(step):
-    return 1 if step.sequence <= len(FIRST_LEG) else 2
-
-
 def arrivals(rate, seconds):
     """When each request is due, in seconds from the start."""
     return [number / rate for number in range(round(rate * seconds))]
@@ -73,6 +71,8 @@ def arrivals(rate, seconds):
 
 def run_open_model(schedule, workers):
     """Sends (offset, kind, call) at its time whether or not earlier calls have answered.
+
+    At most `workers` calls are in flight; a call due beyond that waits, and the wait is latency.
 
     The latency of a sample is counted from the time it was due, not from the time it was sent, so a
     stall of the system (or of this script) shows in the numbers instead of slowing the load down.
@@ -106,6 +106,7 @@ class Client:
         secure = url.scheme == "https"
         self._type = http.client.HTTPSConnection if secure else http.client.HTTPConnection
         self._host = url.netloc
+        self._prefix = url.path.rstrip("/")
         self._local = threading.local()
 
     def request(self, method, path, body, headers):
@@ -125,7 +126,7 @@ class Client:
                 connection = self._type(self._host, timeout=30)
                 self._local.connection = connection
             try:
-                connection.request(method, path, data, sent)
+                connection.request(method, self._prefix + path, data, sent)
                 response = connection.getresponse()
                 raw = response.read()
             except (OSError, http.client.HTTPException) as error:
@@ -161,7 +162,7 @@ def _summary(samples):
     return summary
 
 
-def evaluate(samples, rate, warmup, duration, lost_scans):
+def evaluate(samples, rate, warmup, duration, lost_scans, stale_bags):
     """The numbers of the measured window (the warm-up is left out) and whether they pass."""
     measured = [sample for sample in samples if sample.offset >= warmup]
     kinds = {
@@ -183,6 +184,12 @@ def evaluate(samples, rate, warmup, duration, lost_scans):
         f"{accepted_rate:.1f}",
         accepted_rate >= rate * RATE_TOLERANCE,
     )
+    p99 = kinds["scan"].get("p99")
+    add(
+        f"P99 scan < {P99_SCAN_LIMIT * 1000:.0f} ms",
+        "no samples" if p99 is None else f"{p99:.0f} ms",
+        p99 is not None and p99 < P99_SCAN_LIMIT * 1000,
+    )
     for kind in READ_KINDS:
         p95 = kinds[kind].get("p95")
         add(
@@ -196,7 +203,11 @@ def evaluate(samples, rate, warmup, duration, lost_scans):
         f"{failed} of {len(measured)}",
         measured and failed <= len(measured) * FAILURE_LIMIT,
     )
-    add("accepted scans missing from the journeys = 0", str(lost_scans), lost_scans == 0)
+    for name, count in (
+        ("accepted scans missing from the journeys = 0", lost_scans),
+        (f"bags search has not caught up on after {SEARCH_SECONDS} s = 0", stale_bags),
+    ):
+        add(name, "could not verify" if count is None else str(count), count == 0)
     return {
         "rate": rate,
         "warmup": warmup,
@@ -248,7 +259,7 @@ def describe_machine():
         engine = f"{docker[0]}, {docker[1]} CPUs, {int(docker[2]) / 2**30:.1f} GiB"
     return {
         "Date (UTC)": aerotrace.iso(aerotrace.now()),
-        "Commit": _output_of("git", "rev-parse", "--short", "HEAD"),
+        "Commit": _output_of("git", "describe", "--always", "--dirty"),
         "Operating system": platform.platform(),
         "Processor": platform.processor() or "unknown",
         "Logical CPUs": os.cpu_count(),
@@ -290,6 +301,13 @@ def _wait_for_search(client, headers, tags, seconds=300):
             time.sleep(2)
 
 
+def read_is_good(kind, tag, status, body):
+    """An empty or wrong answer is cheap, so it does not count as a good read."""
+    data = (body or {}).get("data") or {}
+    found = data.get("bagTag") == tag if kind == "read journey" else data.get("items")
+    return status == 200 and bool(found)
+
+
 def _schedule(options, client, headers, tags, run_id, accepted):
     def scan_call(index):
         step = scan_step(index, len(tags))
@@ -312,7 +330,7 @@ def _schedule(options, client, headers, tags, run_id, accepted):
                 {**headers, "Idempotency-Key": f"load-{run_id}-{index}"},
             )
             if status == 202:
-                accepted.append(tag)
+                accepted.append((tag, step.sequence, (step.airport, step.checkpoint)))
             return status, status == 202
 
         return call
@@ -328,10 +346,7 @@ def _schedule(options, client, headers, tags, run_id, accepted):
 
         def call():
             status, body = client.request("GET", path, None, headers)
-            data = (body or {}).get("data") or {}
-            # An empty answer is cheap, so it does not count as a good read.
-            found = data.get("bagTag") == tag if kind == "read journey" else data.get("items")
-            return status, status == 200 and bool(found)
+            return status, read_is_good(kind, tag, status, body)
 
         return kind, call
 
@@ -347,18 +362,54 @@ def _schedule(options, client, headers, tags, run_id, accepted):
     return schedule
 
 
-def _lost_scans(client, headers, accepted):
-    """How many accepted scans are not in the journey history of their bag."""
-    expected = collections.Counter(accepted)
+def lost_scans(client, headers, accepted):
+    """How many accepted scans are not in the history of their bag; None if it cannot be read."""
+    sent = collections.defaultdict(set)
+    for tag, sequence, _ in accepted:
+        sent[tag].add(sequence)
 
     def missing(tag):
         status, body = client.request("GET", f"/api/v1/bags/{tag}/journey", None, headers)
         if status != 200:
             raise Failure(f"read journey {tag} after the load: HTTP {status}")
-        return max(0, expected[tag] - len(body["data"]["history"]))
+        return len(sent[tag] - {row["deviceSequence"] for row in body["data"]["history"]})
 
-    with ThreadPoolExecutor(max_workers=16) as pool:
-        return sum(pool.map(missing, expected))
+    try:
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            return sum(pool.map(missing, sent))
+    except (Failure, OSError, http.client.HTTPException) as error:
+        print(f"  could not verify the journeys: {error}", file=sys.stderr)
+        return None
+
+
+def stale_bags(client, headers, accepted, seconds=SEARCH_SECONDS):
+    """How many bags search does not yet show at their last accepted scan, `seconds` after the load.
+
+    It follows a scan through the outbox, Kafka and the search consumer: a 202 alone does not.
+    """
+    last = {}
+    for tag, sequence, place in accepted:
+        if sequence >= last.get(tag, (0, None))[0]:
+            last[tag] = (sequence, place)
+
+    def behind(tag):
+        status, body = client.request("GET", f"/api/v1/search/bags?bagTag={tag}", None, headers)
+        items = ((body or {}).get("data") or {}).get("items") if status == 200 else None
+        scan = (items[0].get("latestScan") if items else None) or {}
+        return (scan.get("airport"), scan.get("checkpoint")) != last[tag][1]
+
+    deadline = time.monotonic() + seconds
+    waiting = list(last)
+    try:
+        with ThreadPoolExecutor(max_workers=16) as pool:
+            while True:
+                waiting = [tag for tag, late in zip(waiting, pool.map(behind, waiting)) if late]
+                if not waiting or time.monotonic() >= deadline:
+                    return len(waiting)
+                time.sleep(2)
+    except (OSError, http.client.HTTPException) as error:
+        print(f"  could not verify the search index: {error}", file=sys.stderr)
+        return None
 
 
 def _arguments(argv):
@@ -403,9 +454,11 @@ def run_load_test(options):
     )
     samples = run_open_model(schedule, options.workers)
 
-    print("Checking that every accepted scan is in its journey ...")
-    lost = _lost_scans(client, bearer(token("dummy.agent")), accepted)
-    return evaluate(samples, options.rate, options.warmup, options.duration, lost)
+    print("Checking search and the journeys against the accepted scans ...")
+    after = bearer(token("dummy.agent"))
+    stale = stale_bags(client, after, accepted)  # first: its time limit starts with the load's end
+    lost = lost_scans(client, after, accepted)
+    return evaluate(samples, options.rate, options.warmup, options.duration, lost, stale)
 
 
 def main(argv=None):
@@ -415,7 +468,11 @@ def main(argv=None):
     except (Failure, OSError, http.client.HTTPException) as failure:
         print(f"LOAD TEST COULD NOT RUN: {failure}", file=sys.stderr)
         return 1
-    text = report(results, describe_machine())
+    load = (
+        f"{options.rate:g} scans/s, {options.read_rate:g} reads/s,"
+        f" at most {options.workers} in flight"
+    )
+    text = report(results, {"Load": load, **describe_machine()})
     print("\n" + text)
     if options.output:
         with open(options.output, "w", encoding="utf-8", newline="\n") as file:
