@@ -21,7 +21,7 @@ The run takes about six minutes once the stack is healthy. The script exits with
 ## Method
 
 1. **Data.** One bag for every ten scans (2400 at the default load) is registered, each with the itinerary IST → FRA → LHR leaving in two hours. The script waits until search has them.
-2. **Scans.** 100 `POST /api/v1/scans` a second through the gateway (barcode protocol, a new `Idempotency-Key` each). The bags take turns and each moves forward along its trip, so the risk rules have no reason to reject a transition (the script does not check this) and one bag's scans are about 15 s apart.
+2. **Scans.** 100 `POST /api/v1/scans` a second through the gateway (barcode protocol, a new `Idempotency-Key` each). The bags take turns and each moves forward along its trip, so the risk rules have no reason to reject a transition (the script does not check this) and one bag's scans are 24 s apart.
 3. **Reads, at the same time.** 30 a second, split evenly: the journey of a random bag, a search by bag tag, and a search by airport (page of 20). An empty answer counts as a failure.
 4. **Pacing.** Open model: each request is sent when it is due, whether or not earlier ones have answered, and its latency is counted from the due time. At most 64 are in flight (`--workers`); beyond that requests wait their turn, and the wait is part of their latency. A stall therefore shows in the percentiles and cannot slow the load down unnoticed.
 5. **Warm-up.** The first 120 s of load are left out of every number; the next 120 s are measured. A freshly started stack needs about 75 s of load before its JVMs have compiled the hot paths (see Results).
@@ -91,17 +91,19 @@ One pass is not the whole story, so every full run is listed.
 - **Run 1** found a real limit. The gateway's HTTP client kept at most 5 connections to a service, so calls queued in the gateway: its mean latency reached 1.6 s while journey-service stayed near 50 ms with only 5 or 6 database connections busy. The gateway now allows 50 per service (`DownstreamHttpClientConfig`, `DownstreamConcurrencyTest`).
 - **Run 2** was slow only in its first 60 to 75 s of load, with CPU at 90 to 100 % on a freshly started stack. The warm-up was therefore raised from 30 s to 120 s. The 30 s figures do not meet the target.
 - **Run 3** had a stall of about 20 s inside the measured window: containers could not reach each other by name and the gateway received almost no requests. The cause was not established; low free memory on the laptop is a suspect, but run 5 passed with even less.
-- **Run 4** was cut off by hand. The script now gives up after 200 failures in a row.
+- **Run 4** was cut off by hand. What failed first was not recorded. The script now gives up after 200 failures in a row, or when requests are still waiting 120 s after the last one was due.
 
-So the targets are met, on a machine without headroom to spare: expect an occasional bad run there.
+So the targets were met once in the three attempts made with the final settings (runs 3 to 5), and the two failures were not explained. Treat the pass as what this laptop can do on a good run, not as a figure it reproduces every time.
+
+After the passing run the gateway gained a 2 s limit on waiting for a free connection (a `503` instead of up to 3 minutes). It acts only when all 50 connections to a service are busy.
 
 ### Finding: the outbox falls behind during the load
 
-The journey-service relay publishes one event at a time and waits for Kafka to acknowledge it, which keeps the events of a bag in order. On this machine that is not much faster than 100 events/s: in the passing run up to 2950 events were waiting and the P95 delay from storing an event to publishing it was 28 s (both over the whole run, warm-up included; from Prometheus: `journey_outbox_pending_events`, `journey_outbox_publish_delay_milliseconds`). Nothing was lost and everything had arrived within 60 s of the end, but risk and search see a scan late while the load lasts. Spec §17 sets no limit for this; a higher scan rate would need a faster relay first.
+The journey-service relay publishes one event at a time and waits for Kafka to acknowledge it, which keeps the events of a bag in order. On this machine it did not keep up with 100 events/s at times: in the passing run up to 2950 events were waiting and the P95 delay from storing an event to publishing it was 28 s (both over the whole run, warm-up included; from Prometheus: `journey_outbox_pending_events`, `journey_outbox_publish_delay_milliseconds`). No accepted scan was missing from its journey, and search showed every bag's last scan within 60 s of the end, but risk and search see a scan late while the load lasts. Spec §17 sets no limit for this; a higher scan rate would need a faster relay first.
 
 ## What the numbers do not show
 
 - The load generator runs on the same machine as the stack and competes for its CPU.
 - One instance of each service and a single-broker Kafka: this says nothing about scaling out or failover.
-- The latency of a scan is the time to the `202`: the event is then stored in the outbox, not yet consumed by risk, search or recovery. Of those only search is checked by the script; the consumer lag under Results was read by hand.
+- The latency of a scan is the time to the `202`: the event is then stored in the outbox, not yet consumed by risk or search. Of those only search is checked by the script; the consumer lag under Results was read by hand.
 - The databases and indexes start nearly empty; two minutes of load do not show how they behave after months of data.
