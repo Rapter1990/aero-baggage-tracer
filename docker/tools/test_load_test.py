@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -79,6 +80,16 @@ class GiveUpTest(unittest.TestCase):
         self.assertLess(len(sent), 500)
 
 
+    def test_a_run_far_past_its_end_is_cut_off(self):
+        # Some requests still succeed, so failures in a row never add up.
+        def slow():
+            time.sleep(0.05)
+            return 200, True
+
+        with self.assertRaises(load_test.Failure):
+            load_test.run_open_model([(0.0, "scan", slow)] * 100, workers=1, grace=0.1)
+
+
 class _Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -144,6 +155,10 @@ class AfterTheLoadTest(unittest.TestCase):
         current = self.search("IST", "SORTING")
         self.assertEqual(1, load_test.stale_bags(behind, {}, self.accepted, seconds=0))
         self.assertEqual(0, load_test.stale_bags(current, {}, self.accepted, seconds=0))
+
+    def test_search_ahead_of_the_last_answered_scan_is_not_behind(self):
+        ahead = self.search("IST", "LOADED")
+        self.assertEqual(0, load_test.stale_bags(ahead, {}, self.accepted, seconds=0))
 
     def test_an_empty_or_wrong_read_is_not_a_good_one(self):
         self.assertFalse(load_test.read_is_good("search by tag", "1", 200, {"data": {"items": []}}))

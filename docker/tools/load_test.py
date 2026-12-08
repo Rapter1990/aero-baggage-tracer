@@ -69,7 +69,7 @@ def arrivals(rate, seconds):
     return [number / rate for number in range(round(rate * seconds))]
 
 
-def run_open_model(schedule, workers, give_up_after=200):
+def run_open_model(schedule, workers, give_up_after=200, grace=120):
     """Sends (offset, kind, call) at its time whether or not earlier calls have answered.
 
     At most `workers` calls are in flight; a call due beyond that waits, and the wait is latency.
@@ -78,16 +78,20 @@ def run_open_model(schedule, workers, give_up_after=200):
     stall of the system (or of this script) shows in the numbers instead of slowing the load down.
     call() returns (HTTP status, whether the answer was the expected one).
 
-    After `give_up_after` failures in a row the stack is taken to be gone and Failure is raised:
-    otherwise the queued requests would each wait out their timeout, for hours.
+    Failure is raised after `give_up_after` failures in a row (the stack is gone), or when calls
+    are still waiting `grace` seconds after the last one was due (it hardly answers): otherwise the
+    queued requests would each wait out their timeout, for hours.
     """
     samples = []
     failures_in_a_row = 0
     gone = threading.Event()
+    deadline = max((offset for offset, _, _ in schedule), default=0) + grace
     start = time.perf_counter()
 
     def one(offset, kind, call):
         nonlocal failures_in_a_row
+        if time.perf_counter() - start > deadline:
+            gone.set()
         if gone.is_set():
             return
         try:
@@ -110,7 +114,10 @@ def run_open_model(schedule, workers, give_up_after=200):
                 break
             pool.submit(one, offset, kind, call)
     if gone.is_set():
-        raise Failure(f"the stack stopped answering: {give_up_after} requests in a row failed")
+        raise Failure(
+            f"gave up on the stack: {give_up_after} requests in a row failed, or requests were"
+            f" still waiting {grace:g} s after the last one was due"
+        )
     return samples
 
 
@@ -408,11 +415,16 @@ def stale_bags(client, headers, accepted, seconds=SEARCH_SECONDS):
         if sequence >= last.get(tag, (0, None))[0]:
             last[tag] = (sequence, place)
 
+    # How far along the trip each (airport, checkpoint) is. A scan whose answer was lost may put
+    # search further than the last accepted one, which is not behind.
+    along = {(airport, checkpoint): turn for turn, (checkpoint, airport) in enumerate(TRIP)}
+
     def behind(tag):
         status, body = client.request("GET", f"/api/v1/search/bags?bagTag={tag}", None, headers)
         items = ((body or {}).get("data") or {}).get("items") if status == 200 else None
         scan = (items[0].get("latestScan") if items else None) or {}
-        return (scan.get("airport"), scan.get("checkpoint")) != last[tag][1]
+        shown = (scan.get("airport"), scan.get("checkpoint"))
+        return along.get(shown, -1) < along[last[tag][1]]
 
     deadline = time.monotonic() + seconds
     waiting = list(last)
