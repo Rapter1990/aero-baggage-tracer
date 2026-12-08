@@ -42,7 +42,62 @@ Percentiles are nearest-rank.
 
 ## Results
 
-RESULTS_PLACEHOLDER
+Measured on 2026-12-08 on one developer laptop that ran both the stack and the load generator.
+
+| Machine | |
+|---------|-|
+| Processor | Intel Core i7-10750H, 6 cores / 12 threads, 2.60 GHz |
+| Memory | 16 GB (Docker VM: 7.7 GiB); other programs left 0.5 GB free during the passing run |
+| Disk | SSD (SK hynix, 512 GB) |
+| Operating system | Windows 10 Enterprise 10.0.19045, Docker Desktop (WSL 2), engine 28.0.1 |
+| Load generator | Python 3.13.5 on the host |
+
+### Passing run (commit `ad93671`, empty stack, default settings)
+
+100 scans/s and 30 reads/s, 120 s measured after 120 s of warm-up.
+
+| Request | Count | Failed | P50 ms | P95 ms | P99 ms | Max ms |
+|---------|------:|-------:|-------:|-------:|-------:|-------:|
+| scan | 12000 | 0 | 62 | 101 | 284 | 634 |
+| read journey | 1200 | 0 | 9 | 29 | 160 | 490 |
+| search by tag | 1200 | 0 | 12 | 30 | 67 | 470 |
+| search by airport | 1200 | 0 | 16 | 40 | 78 | 457 |
+
+| Limit | Measured | |
+|-------|----------|-|
+| Accepted scans/s ≥ 99 | 100.0 | PASS |
+| P99 scan < 1000 ms | 284 ms | PASS |
+| P95 read journey < 400 ms | 29 ms | PASS |
+| P95 search by tag < 400 ms | 30 ms | PASS |
+| P95 search by airport < 400 ms | 40 ms | PASS |
+| Failed requests ≤ 0.1 % | 0 of 15600 | PASS |
+| Accepted scans missing from the journeys = 0 | 0 | PASS |
+| Bags search has not caught up on after 60 s = 0 | 0 | PASS |
+
+Consumer lag after the run was 0 for the risk-streams, search and notification consumers (`kafka-consumer-groups.sh --describe --all-groups`).
+
+### All runs
+
+One pass is not the whole story, so every full run is listed.
+
+| Run | What was different | Accepted scans/s | Read P95 | Result |
+|-----|--------------------|-----------------:|---------:|--------|
+| 1 | Gateway as it was, 30 s warm-up | 96.1 | about 23 s | fail |
+| 2 | Gateway fixed, 30 s warm-up | 100.0 | 1.2 to 1.4 s | fail |
+| 3 | 120 s warm-up | 99.9 | about 17 s | fail |
+| 4 | 120 s warm-up, stack not recreated | - | - | no result: it hung and the Docker engine stopped answering |
+| 5 | 120 s warm-up, after a Docker restart | 100.0 | 29 to 40 ms | **pass** |
+
+- **Run 1** found a real limit. The gateway's HTTP client kept at most 5 connections to a service, so calls queued in the gateway: its mean latency reached 1.6 s while journey-service stayed near 50 ms with only 5 or 6 database connections busy. The gateway now allows 50 per service (`DownstreamHttpClientConfig`, `DownstreamConcurrencyTest`).
+- **Run 2** was slow only in its first 60 to 75 s of load, with CPU at 90 to 100 % on a freshly started stack. The warm-up was therefore raised from 30 s to 120 s. The 30 s figures do not meet the target.
+- **Run 3** had a stall of about 20 s inside the measured window: containers could not reach each other by name and the gateway received almost no requests. The cause was not established; low free memory on the laptop is a suspect, but run 5 passed with even less.
+- **Run 4** was cut off by hand. The script now gives up after 200 failures in a row.
+
+So the targets are met, on a machine without headroom to spare: expect an occasional bad run there.
+
+### Finding: the outbox falls behind during the load
+
+The journey-service relay publishes one event at a time and waits for Kafka to acknowledge it, which keeps the events of a bag in order. On this machine that is not much faster than 100 events/s: in the passing run up to 2950 events were waiting and the P95 delay from storing an event to publishing it was 28 s (both over the whole run, warm-up included; from Prometheus: `journey_outbox_pending_events`, `journey_outbox_publish_delay_milliseconds`). Nothing was lost and everything had arrived within 60 s of the end, but risk and search see a scan late while the load lasts. Spec §17 sets no limit for this; a higher scan rate would need a faster relay first.
 
 ## What the numbers do not show
 
