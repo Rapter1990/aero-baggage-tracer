@@ -465,7 +465,7 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - Record machine configuration and methodology; publish results.
 
 **Acceptance criteria**
-- [x] Reproducible script (`docker/tools/load_test.py`) + results in `docs/performance.md`. The targets were met in the last of five runs; the earlier ones and why they failed are listed there.
+- [x] Reproducible script (`docker/tools/load_test.py`) + results in `docs/performance.md`. The targets were met in the last of five runs; the earlier ones are listed there, two of them without an established cause.
 
 ---
 
