@@ -416,7 +416,7 @@ def _arguments(argv):
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--rate", type=float, default=100, help="scans per second (100)")
     parser.add_argument("--duration", type=float, default=120, help="measured seconds (120)")
-    parser.add_argument("--warmup", type=float, default=30, help="seconds left out first (30)")
+    parser.add_argument("--warmup", type=float, default=120, help="seconds left out first (120)")
     parser.add_argument("--read-rate", type=float, default=30, help="reads per second (30)")
     parser.add_argument("--workers", type=int, default=64, help="requests in flight at most (64)")
     parser.add_argument("--output", help="write the report (Markdown) to this file")

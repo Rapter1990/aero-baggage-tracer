@@ -14,17 +14,17 @@ docker compose -f docker-compose.yml -f docker/performance.compose.yml up -d --b
 python docker/tools/load_test.py --output performance-results.md
 ```
 
-The run takes about four minutes once the stack is healthy. The script exits with 0 only if every limit below is met. The targets are those of the default load: a run with other numbers is not this benchmark. `--rate`, `--read-rate`, `--duration`, `--warmup` and `--workers` change the load; `GATEWAY_URL` and the other variables of `docker/tools/aerotrace.py` point it elsewhere.
+The run takes about six minutes once the stack is healthy. The script exits with 0 only if every limit below is met. The targets are those of the default load: a run with other numbers is not this benchmark. `--rate`, `--read-rate`, `--duration`, `--warmup` and `--workers` change the load; `GATEWAY_URL` and the other variables of `docker/tools/aerotrace.py` point it elsewhere.
 
 `docker/performance.compose.yml` raises the gateway's per-caller rate limit (default 10 a second, burst 20), because the whole load comes from one account. Nothing else differs from the default stack: one instance of each service, trace sampling at 100 %, structured logs and metrics all on. Never use the override on a shared deployment.
 
 ## Method
 
-1. **Data.** One bag for every ten scans (1500 at the default load) is registered, each with the itinerary IST → FRA → LHR leaving in two hours. The script waits until search has them.
+1. **Data.** One bag for every ten scans (2400 at the default load) is registered, each with the itinerary IST → FRA → LHR leaving in two hours. The script waits until search has them.
 2. **Scans.** 100 `POST /api/v1/scans` a second through the gateway (barcode protocol, a new `Idempotency-Key` each). The bags take turns and each moves forward along its trip, so the risk rules have no reason to reject a transition (the script does not check this) and one bag's scans are about 15 s apart.
 3. **Reads, at the same time.** 30 a second, split evenly: the journey of a random bag, a search by bag tag, and a search by airport (page of 20). An empty answer counts as a failure.
 4. **Pacing.** Open model: each request is sent when it is due, whether or not earlier ones have answered, and its latency is counted from the due time. At most 64 are in flight (`--workers`); beyond that requests wait their turn, and the wait is part of their latency. A stall therefore shows in the percentiles and cannot slow the load down unnoticed.
-5. **Warm-up.** The first 30 s are left out of every number. The next 120 s are measured.
+5. **Warm-up.** The first 120 s of load are left out of every number; the next 120 s are measured. A freshly started stack needs about 75 s of load before its JVMs have compiled the hot paths (see Results).
 6. **Afterwards.** Search must show every bag at its last accepted scan within 60 s, which follows the events through the outbox, Kafka and the search consumer. Every journey is then read: each accepted scan must be in its history.
 
 ## Limits
