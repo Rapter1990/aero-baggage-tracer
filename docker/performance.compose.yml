@@ -1,0 +1,12 @@
+# Override for the load test only (docker/tools/load_test.py, docs/performance.md):
+#
+#   docker compose -f docker-compose.yml -f docker/performance.compose.yml up -d --build --wait
+#
+# The test sends the whole load as one caller, so the gateway's per-caller rate limit (10 a second,
+# burst 20) is raised. The limiter still runs, so its Redis round trip stays in the numbers.
+# Never use this file on a shared or exposed deployment.
+services:
+  api-gateway:
+    environment:
+      RATE_LIMIT_REPLENISH_RATE: "1000"
+      RATE_LIMIT_BURST_CAPACITY: "2000"
