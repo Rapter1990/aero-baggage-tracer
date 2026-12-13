@@ -18,8 +18,9 @@ RUN --mount=type=cache,target=/root/.m2,sharing=locked \
 # Step #5: Start the runtime stage from a slim JRE-only image.
 FROM eclipse-temurin:25-jre
 
-# Step #6: Install curl (used by the health check) and create a non-root user.
+# Step #6: Apply the latest security updates, install curl (used by the health check) and create a non-root user.
 RUN apt-get update \
+    && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system --uid 10001 notification
