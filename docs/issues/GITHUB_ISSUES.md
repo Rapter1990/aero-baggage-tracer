@@ -3,7 +3,7 @@
 Derived from the AeroTrace case study; its business rules and acceptance tests are in `docs/requirements/`. Each `##` section is one issue (title = heading).
 Suggested labels in `[brackets]`. Section numbers (§), BR-xx and AT-xx refer to the case study; their exact wording and the owning issue of each are in `docs/requirements/`.
 
-**Suggested build order:** #1 → #2 → #3 → #4 → #5 → #6 → #8 → #7 → #9/#10/#11 (parallel) → #12 → #28/#29 → #13 → #14–#20 (cross-cutting, start early) → #21–#22.
+**Suggested build order:** #1 → #2 → #3 → #4 → #5 → #6 → #8 → #7 → #9/#10/#11 (parallel) → #12 → #28/#29 → #13 → #14–#20 (cross-cutting, start early) → #21–#23.
 
 ---
 
@@ -480,16 +480,6 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 
 **Acceptance criteria**
 - [ ] Reviewer can reproduce the "definition of done" scenario in §22 from the README alone.
-
----
-
-## #24 (Optional) Advanced challenges
-`[optional] [priority:p3]` · Spec §21
-
-- Misconfigured airport clocks with provenance + chronology rejection.
-- Multi-tenant airline isolation (gateway, service, index).
-- Blue/green event schema v1 → v2 migration.
-- Chaos experiment (Kafka outage / DB restart) with recovery timeline and integrity checks.
 
 ---
 
