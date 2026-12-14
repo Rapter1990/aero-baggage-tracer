@@ -18,6 +18,7 @@ Turns `recovery.case.changed.v1` into in-app notifications for the case's assign
 | [Events](#events) | The event it reads and the dead letter it publishes |
 | [Every request in the Postman collection](#every-request-in-the-postman-collection) | The Notification folder |
 | [Known limitations](#known-limitations) | What is not done yet |
+| [curl examples](#curl-examples) | A working call and a refused one |
 
 ## At a glance
 
@@ -312,6 +313,34 @@ Folder **Notification Service**, run top to bottom with the dev dummy accounts, 
 | 6 Service checks (port 1118) | Health; OpenAPI | `200` `UP`, `200` |
 
 Variables: `notificationUrl` (`http://localhost:1118`), `notificationAgentUsername`, `notificationDispatcherUsername`, `notificationAdminUsername`, `notificationPassengerUsername`, `notificationPassword` (the dev accounts); the scripts fill the four tokens, `notificationAgentSubject`, `notificationBagTag`, `notificationLegId`, `notificationCaseId`, `notificationCaseVersion`, `notificationCreateKey`, `notificationMoveKey` and `notificationId`.
+
+## curl examples
+
+Bash (on Windows, Git Bash). Start the stack and run `python docker/tools/seed.py` first. Each
+answer ends with its HTTP status. The accounts are the [dev accounts](../../README.md#dev-accounts).
+Every `token` call is a sign-in; the gateway allows a burst of 10, then 12 a minute, and answers `429`
+above that.
+
+```bash
+GW=http://localhost:8080
+token() {
+  curl -s "$GW/api/v1/auth/login" -H 'Content-Type: application/json' \
+    -d "{\"usernameOrEmail\":\"$1\",\"password\":\"dummy-password-1\"}" |
+    python -c 'import json,sys; print(json.load(sys.stdin)["data"]["accessToken"])'
+}
+```
+
+List your own notifications as an agent (`200`, possibly empty):
+
+```bash
+curl -s -w ' HTTP %{http_code}\n' "$GW/api/v1/notifications" -H "Authorization: Bearer $(token dummy.agent)"
+```
+
+Without a token (`401 UNAUTHENTICATED`):
+
+```bash
+curl -s -w ' HTTP %{http_code}\n' "$GW/api/v1/notifications"
+```
 
 ## Known limitations
 

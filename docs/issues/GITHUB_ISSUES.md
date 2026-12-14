@@ -3,7 +3,7 @@
 Derived from the AeroTrace case study; its business rules and acceptance tests are in `docs/requirements/`. Each `##` section is one issue (title = heading).
 Suggested labels in `[brackets]`. Section numbers (§), BR-xx and AT-xx refer to the case study; their exact wording and the owning issue of each are in `docs/requirements/`.
 
-**Suggested build order:** #1 → #2 → #3 → #4 → #5 → #6 → #8 → #7 → #9/#10/#11 (parallel) → #12 → #28/#29 → #13 → #14–#20 (cross-cutting, start early) → #21–#22.
+**Suggested build order:** #1 → #2 → #3 → #4 → #5 → #6 → #8 → #7 → #9/#10/#11 (parallel) → #12 → #28/#29 → #13 → #14–#20 (cross-cutting, start early) → #21–#23.
 
 ---
 
@@ -472,24 +472,26 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 ## #23 Documentation & submission artifacts
 `[docs] [priority:p1]` · Spec §19, §22
 
-**Scope**
-- README (clone → run → seed → observe), architecture + sequence diagrams.
-- OpenAPI specs with success/validation/conflict/forbidden examples; curl happy/failure paths; Postman collection.
-- ADRs: state management, exactly-once business effects, Redis fallback/degraded mode, data migration, (Config Server).
-- Grafana exports/screenshots, tracing evidence, Kafka replay dataset.
+**Scope** (the remaining gaps)
+- README: clone step, architecture section, links to all API documents, stale statements corrected.
+- One architecture diagram and one end-to-end sequence diagram (Mermaid).
+- OpenAPI examples missing in journey, recovery, capacity and search. Java changes are limited to annotations, example constants and their tests.
+- curl happy and refusal examples.
+- ADR on state management.
+- Captured tracing evidence; Grafana dashboard screenshots are optional.
+- Already in place: Postman collection, ADRs 0001 (Redis degraded mode), 0006 (exactly-once business effects) and 0007 (data migration), Grafana dashboard JSON, Kafka replay dataset.
+- Out of scope: committed OpenAPI export files (documents stay served at `/v3/api-docs`), the Config Server ADR (#6), behaviour changes.
 
 **Acceptance criteria**
+- [x] README starts from `git clone`, and its Contents and API tables link every document in `docs/apis/`, including `NOTIFICATION-API.md`.
+- [x] README states which services export telemetry, matching the Compose configuration.
+- [x] An architecture diagram, linked from the README Contents, shows every service, the Kafka topics between them, PostgreSQL, Redis, Elasticsearch and Eureka.
+- [x] A sequence diagram covers scan → risk event → recovery case → capacity reservation → notification and search indexing.
+- [x] `/v3/api-docs` of journey, recovery, capacity and search has explicit success, validation (400) and forbidden (403) examples, and conflict (409) examples where the operation can return 409. A test per service checks this.
+- [x] identity, journey, recovery, capacity, search and notification each have at least one curl happy path and one refusal with its expected status and error code, runnable against the seeded Compose stack, with the required shell stated.
+- [x] An ADR in `docs/adr/` records state management: the recovery state machine, optimistic locking, transition history and the Kafka Streams state stores.
+- [x] The repo holds the output of a successful `trace_check.py` run and one screenshot of the matching Tempo trace, with date and commit, and no tokens or passenger PII.
 - [ ] Reviewer can reproduce the "definition of done" scenario in §22 from the README alone.
-
----
-
-## #24 (Optional) Advanced challenges
-`[optional] [priority:p3]` · Spec §21
-
-- Misconfigured airport clocks with provenance + chronology rejection.
-- Multi-tenant airline isolation (gateway, service, index).
-- Blue/green event schema v1 → v2 migration.
-- Chaos experiment (Kafka outage / DB restart) with recovery timeline and integrity checks.
 
 ---
 

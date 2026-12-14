@@ -16,6 +16,7 @@ Opens recovery cases for bags at risk of missing a connection, moves them along 
 | [Events](#events) | What the service publishes and reads |
 | [When Redis is down](#when-redis-is-down) | Degraded mode |
 | [Known limitations](#known-limitations) | What is not done yet |
+| [curl examples](#curl-examples) | A working call and a refused one |
 
 ## At a glance
 
@@ -224,6 +225,34 @@ Redis only caches the policy. See [ADR 0001](../adr/0001-redis-policy-cache.md).
 | Read the policy | From the database, after at most the Redis timeout (500 ms) |
 | Change the policy | Works; an old cached copy may live up to its TTL (5 minutes) |
 | Health | Stays UP |
+
+## curl examples
+
+Bash (on Windows, Git Bash). Start the stack and run `python docker/tools/seed.py` first. Each
+answer ends with its HTTP status. The accounts are the [dev accounts](../../README.md#dev-accounts).
+Every `token` call is a sign-in; the gateway allows a burst of 10, then 12 a minute, and answers `429`
+above that.
+
+```bash
+GW=http://localhost:8080
+token() {
+  curl -s "$GW/api/v1/auth/login" -H 'Content-Type: application/json' \
+    -d "{\"usernameOrEmail\":\"$1\",\"password\":\"dummy-password-1\"}" |
+    python -c 'import json,sys; print(json.load(sys.stdin)["data"]["accessToken"])'
+}
+```
+
+List the cases as an agent (`200`, a page):
+
+```bash
+curl -s -w ' HTTP %{http_code}\n' "$GW/api/v1/recovery-cases" -H "Authorization: Bearer $(token dummy.agent)"
+```
+
+A passenger may not list them (`403 ACCESS_DENIED`):
+
+```bash
+curl -s -w ' HTTP %{http_code}\n' "$GW/api/v1/recovery-cases" -H "Authorization: Bearer $(token dummy.passenger)"
+```
 
 ## Known limitations
 

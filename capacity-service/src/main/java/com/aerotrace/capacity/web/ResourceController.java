@@ -77,6 +77,9 @@ public class ResourceController {
   @Operation(summary = "Read one resource", description = "Staff only.")
   @ApiResponses({
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
+        responseCode = "200",
+        description = "The resource with its total and free slots"),
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(
         responseCode = "404",
         description = "No such resource",
         content =

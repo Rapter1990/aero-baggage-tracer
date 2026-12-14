@@ -13,6 +13,7 @@ Registers users, signs them in, issues tokens.
 | [Tokens and keys](#tokens-and-keys) | Token rules, your own key pair |
 | [Flows](#flows) | Sequence diagrams |
 | [Every request](#every-request-in-the-postman-collection) | Postman requests, expected status |
+| [curl examples](#curl-examples) | A working call and a refused one |
 
 ## At a glance
 
@@ -265,3 +266,33 @@ Generated from `postman/AeroTrace.postman_collection.json`.
 |---|---|---|---|
 | 8.1 | Health | `GET /actuator/health` (direct :1112) | 200 |
 | 8.2 | Login directly | `POST /api/v1/auth/login` (direct :1112) | 401 |
+
+## curl examples
+
+Bash (on Windows, Git Bash). Start the stack and run `python docker/tools/seed.py` first. Each
+answer ends with its HTTP status. The accounts are the [dev accounts](../../README.md#dev-accounts).
+Every `token` call is a sign-in; the gateway allows a burst of 10, then 12 a minute, and answers `429`
+above that.
+
+```bash
+GW=http://localhost:8080
+token() {
+  curl -s "$GW/api/v1/auth/login" -H 'Content-Type: application/json' \
+    -d "{\"usernameOrEmail\":\"$1\",\"password\":\"dummy-password-1\"}" |
+    python -c 'import json,sys; print(json.load(sys.stdin)["data"]["accessToken"])'
+}
+```
+
+Sign in (`200`, tokens and roles):
+
+```bash
+curl -s -w ' HTTP %{http_code}\n' "$GW/api/v1/auth/login" -H 'Content-Type: application/json' \
+  -d '{"usernameOrEmail":"dummy.agent","password":"dummy-password-1"}' 
+```
+
+A wrong password (`401 UNAUTHENTICATED`; five of them lock the name for 15 minutes):
+
+```bash
+curl -s -w ' HTTP %{http_code}\n' "$GW/api/v1/auth/login" -H 'Content-Type: application/json' \
+  -d '{"usernameOrEmail":"dummy.passenger2","password":"not-the-password"}' 
+```

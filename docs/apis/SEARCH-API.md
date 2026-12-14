@@ -19,6 +19,7 @@ Finds bags and cases and builds the hourly airport report from Elasticsearch rea
 | [Configuration and security](#configuration-and-security) | Required settings, the Elasticsearch user, the image tag |
 | [Every request in the Postman collection](#every-request-in-the-postman-collection) | The Search folder |
 | [Known limitations](#known-limitations) | What is not done yet |
+| [curl examples](#curl-examples) | A working call and a refused one |
 
 ## At a glance
 
@@ -314,6 +315,34 @@ Folder **Search Service**, run top to bottom with the dev dummy accounts.
 | 6 Refused calls | Passenger search; passenger report; no token | `403`, `403`, `401` |
 
 Variables: `searchAdminUsername`, `searchDispatcherUsername`, `searchAgentUsername`, `searchPassengerUsername`, `searchPassword` (the dev accounts); the scripts fill the four tokens, `searchCursor`, `searchReindexKey` and `searchJobId`.
+
+## curl examples
+
+Bash (on Windows, Git Bash). Start the stack and run `python docker/tools/seed.py` first. Each
+answer ends with its HTTP status. The accounts are the [dev accounts](../../README.md#dev-accounts).
+Every `token` call is a sign-in; the gateway allows a burst of 10, then 12 a minute, and answers `429`
+above that.
+
+```bash
+GW=http://localhost:8080
+token() {
+  curl -s "$GW/api/v1/auth/login" -H 'Content-Type: application/json' \
+    -d "{\"usernameOrEmail\":\"$1\",\"password\":\"dummy-password-1\"}" |
+    python -c 'import json,sys; print(json.load(sys.stdin)["data"]["accessToken"])'
+}
+```
+
+Find the seeded bag as an agent (`200`; a new bag can take a few seconds to appear):
+
+```bash
+curl -s -w ' HTTP %{http_code}\n' "$GW/api/v1/search/bags?bagTag=9900000001" -H "Authorization: Bearer $(token dummy.agent)"
+```
+
+A passenger may not search (`403 ACCESS_DENIED`):
+
+```bash
+curl -s -w ' HTTP %{http_code}\n' "$GW/api/v1/search/bags" -H "Authorization: Bearer $(token dummy.passenger)"
+```
 
 ## Known limitations
 
