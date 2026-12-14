@@ -16,6 +16,7 @@ Keeps the finite recovery capacity (carts, flights, bag slots) and holds slots f
 | [Events](#events) | What the service publishes |
 | [Redis](#redis) | Why it is not used |
 | [Known limitations](#known-limitations) | What is not done yet |
+| [curl examples](#curl-examples) | A working call and a refused one |
 
 ## At a glance
 
@@ -128,6 +129,36 @@ Metrics: `capacity_reservation_conflicts_total`, `capacity_reservations_created_
 ## Redis
 
 The service does not use Redis. Nothing but PostgreSQL can grant a slot, so a Redis outage cannot cause overbooking (AT-19). A Redis hint for reads may come later; it would never be asked before a reservation.
+
+## curl examples
+
+Bash (on Windows, Git Bash). Start the stack and run `python docker/tools/seed.py` first. Each
+answer ends with its HTTP status. The accounts are the [dev accounts](../../README.md#dev-accounts).
+Every `token` call is a sign-in; the gateway allows a burst of 10, then 12 a minute, and answers `429`
+above that.
+
+```bash
+GW=http://localhost:8080
+token() {
+  curl -s "$GW/api/v1/auth/login" -H 'Content-Type: application/json' \
+    -d "{\"usernameOrEmail\":\"$1\",\"password\":\"dummy-password-1\"}" |
+    python -c 'import json,sys; print(json.load(sys.stdin)["data"]["accessToken"])'
+}
+```
+
+Set the slots of a resource as an admin (`200`; repeating it changes nothing):
+
+```bash
+curl -s -w ' HTTP %{http_code}\n' -X PUT "$GW/api/v1/capacity/resources/CURL-LEG-1" -H "Authorization: Bearer $(token dummy.admin)" \
+  -H 'Content-Type: application/json' -d '{"totalSlots":3}' 
+```
+
+The same call as an agent (`403 ACCESS_DENIED`):
+
+```bash
+curl -s -w ' HTTP %{http_code}\n' -X PUT "$GW/api/v1/capacity/resources/CURL-LEG-1" -H "Authorization: Bearer $(token dummy.agent)" \
+  -H 'Content-Type: application/json' -d '{"totalSlots":3}' 
+```
 
 ## Known limitations
 

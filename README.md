@@ -6,10 +6,11 @@ Java 25 / Spring Boot microservices for tracing airport baggage.
 
 | Section | What it covers |
 |---|---|
+| [Architecture](#architecture) | Services, topics, stores, and a scan followed to the end |
 | [Agents](#agents) | Claude Code subagents and skills |
 | [Local configuration](#local-configuration-env) | The `.env` file and all variables |
 | [Docker Compose](#running-the-stack-with-docker-compose) | Start the stack, dev accounts |
-| [API and flows](#api-requests-and-flows) | API documents and service addresses |
+| [API and flows](#api-requests-and-flows) | [Overview](docs/apis/API.md), [identity](docs/apis/IDENTITY-API.md), [journey](docs/apis/JOURNEY-API.md), [recovery](docs/apis/RECOVERY-API.md), [capacity](docs/apis/CAPACITY-API.md), [search](docs/apis/SEARCH-API.md), [notification](docs/apis/NOTIFICATION-API.md) |
 | [Response format](#api-response-format) | Success and error envelopes |
 | [Rate limits](#rate-limits-and-lockout-of-the-authentication-endpoints) | Gateway limits and login lockout |
 | [Known limitations](#known-limitations-of-the-identity-service) | Weak spots of identity-service |
@@ -18,6 +19,91 @@ Java 25 / Spring Boot microservices for tracing airport baggage.
 | [Observability](#observability-opentelemetry-collector-tempo-loki-prometheus-grafana) | Traces, metrics, logs, dashboards |
 
 Work items are in [docs/issues/GITHUB_ISSUES.md](docs/issues/GITHUB_ISSUES.md). Step-by-step commands for implementing one issue are in [docs/issues/IMPLEMENTATION-GUIDE.md](docs/issues/IMPLEMENTATION-GUIDE.md).
+
+## Architecture
+
+Clients call the api-gateway only. Services own their data and tell each other what happened through
+Kafka; the two direct HTTP calls between services are the capacity reservation and the search rebuild.
+
+```mermaid
+flowchart LR
+    C[Client] --> GW[api-gateway]
+    GW --> ID[identity-service]
+    GW --> J[journey-service]
+    GW --> REC[recovery-service]
+    GW --> CAP[capacity-service]
+    GW --> S[search-service]
+    GW --> N[notification-service]
+    RS[risk-streams-service]
+
+    J -- baggage.scan.received.v1 --> RS
+    J -- "baggage.scan.received.v1, baggage.bag.registered.v1" --> S
+    RS -- baggage.risk.changed.v1 --> REC
+    RS -- baggage.risk.changed.v1 --> S
+    RS -- baggage.scan.anomaly.v1 --> REC
+    CAP -- recovery.capacity.changed.v1 --> REC
+    REC -- recovery.case.changed.v1 --> S
+    REC -- recovery.case.changed.v1 --> N
+    RS & REC & S & N -- baggage.dead-letter.v1 --> DLQ[(dead-letter topic)]
+
+    REC -- "HTTP: hold, confirm, release" --> CAP
+    S -. "HTTP: rebuild export" .-> J
+    S -. "HTTP: rebuild export" .-> REC
+
+    ID & J & REC & CAP & N --> PG[(PostgreSQL)]
+    GW & REC --> RD[(Redis)]
+    S --> ES[(Elasticsearch)]
+```
+
+Every service registers in Eureka (`discovery-server`), which is left out of the arrows above to keep
+them readable. `config-server` runs too, but no service reads its settings from it yet:
+
+```mermaid
+flowchart LR
+    ALL["api-gateway and all services"] -- register and look up --> EU[discovery-server: Eureka]
+    ALL -- "traces, metrics, logs (OTLP)" --> OT[OpenTelemetry Collector]
+```
+
+### From a scan to a notification
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Agent
+    actor D as Dispatcher
+    participant GW as api-gateway
+    participant J as journey-service
+    participant K as Kafka
+    participant RS as risk-streams-service
+    participant REC as recovery-service
+    participant CAP as capacity-service
+    participant N as notification-service
+    participant S as search-service
+
+    A->>GW: POST /api/v1/scans (Idempotency-Key)
+    GW->>J: route
+    J-->>A: 202 queued
+    J->>K: baggage.scan.received.v1 (outbox)
+    K->>S: index the scan
+    K->>RS: scan
+    RS->>K: baggage.risk.changed.v1 HIGH
+    K->>REC: open a case for the bag and leg
+    REC->>K: recovery.case.changed.v1
+    D->>GW: assign the case, move it to ASSESSING
+    GW->>REC: route
+    REC->>K: recovery.case.changed.v1
+    K->>N: notify the handler
+    D->>GW: move to RESERVED
+    GW->>REC: route
+    REC->>CAP: hold one slot
+    CAP-->>REC: held
+    REC->>K: recovery.case.changed.v1
+    CAP->>K: recovery.capacity.changed.v1
+    K->>N: notify the handler
+    K->>S: index the case
+```
+
+Why state is kept this way: [ADR 0008](docs/adr/0008-state-management.md).
 
 ## Agents
 
@@ -156,6 +242,16 @@ Notes on keys:
 
 `docker-compose.yml` runs every service with its infrastructure and observability. The commands below are the same in PowerShell and Bash. Run them from the repository root.
 
+### Get the code
+
+```bash
+git clone https://github.com/Rapter1990/aero-baggage-tracer.git
+```
+
+```bash
+cd aero-baggage-tracer
+```
+
 ### Prerequisites
 
 | Need | Value |
@@ -274,6 +370,7 @@ SELECT id, 'ADMIN' FROM identity.app_user WHERE username = 'your-username';
 | [docs/apis/RECOVERY-API.md](docs/apis/RECOVERY-API.md) | Recovery cases, moves, capacity, policy, events |
 | [docs/apis/CAPACITY-API.md](docs/apis/CAPACITY-API.md) | Capacity reservations, release, resources |
 | [docs/apis/SEARCH-API.md](docs/apis/SEARCH-API.md) | Bag search, airport report, index status, rebuild |
+| [docs/apis/NOTIFICATION-API.md](docs/apis/NOTIFICATION-API.md) | Own notifications, paging, consumed case event, dead letter |
 
 | Service | Address |
 |---|---|
@@ -284,6 +381,7 @@ SELECT id, 'ADMIN' FROM identity.app_user WHERE username = 'your-username';
 | recovery-service (direct) | `http://localhost:1115` |
 | capacity-service (direct) | `http://localhost:1116` |
 | search-service (direct) | `http://localhost:1117` |
+| notification-service (direct) | `http://localhost:1118` |
 
 In Compose, the one-shot `kafka-init` job creates the Kafka topics before journey-service, risk-streams-service and recovery-service start (idempotent, `--if-not-exists`):
 
@@ -440,7 +538,7 @@ Kafka UI starts with Kafka: `docker compose -f docker-compose-local.yml up -d ka
 
 | Topic | What to know |
 |---|---|
-| Senders | Gateway, identity, journey, config, discovery |
+| Senders | In Compose every service: the gateway, identity, journey, risk-streams, recovery, capacity, search, notification, config and discovery |
 | Protocol | OTLP to the collector, default `localhost:4318` |
 | Settings | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`, `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`, `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` |
 | Prometheus | Needs no token, calls no service |

@@ -21,6 +21,7 @@ Registers bags, takes in device scans, shows each bag's journey.
 | [Postman flow by actor](#postman-flow-by-actor) | Agent, passenger, other passenger |
 | [Flows](#flows) | Sequence and decision diagrams |
 | [Every request](#every-request-in-the-postman-collection) | Postman requests, expected status |
+| [curl examples](#curl-examples) | A working call and a refused one |
 
 ## At a glance
 
@@ -268,6 +269,37 @@ Exported over OTLP. Dashboards: **AeroTrace - Outbox** and **AeroTrace - Kafka T
 | `baggage.scan.received.v1 send` | One Kafka send, child of the run |
 
 Failed and parked counters appear after the first failure. Idle relay runs make no span.
+
+## curl examples
+
+Bash (on Windows, Git Bash). Start the stack and run `python docker/tools/seed.py` first. Each
+answer ends with its HTTP status. The accounts are the [dev accounts](../../README.md#dev-accounts).
+Every `token` call is a sign-in; the gateway allows a burst of 10, then 12 a minute, and answers `429`
+above that.
+
+```bash
+GW=http://localhost:8080
+token() {
+  curl -s "$GW/api/v1/auth/login" -H 'Content-Type: application/json' \
+    -d "{\"usernameOrEmail\":\"$1\",\"password\":\"dummy-password-1\"}" |
+    python -c 'import json,sys; print(json.load(sys.stdin)["data"]["accessToken"])'
+}
+```
+
+Read the seeded bag as an agent (`200`):
+
+```bash
+curl -s -w ' HTTP %{http_code}\n' "$GW/api/v1/bags/9900000001/journey" -H "Authorization: Bearer $(token dummy.agent)"
+```
+
+Register the same tag again (`409 BAG_TAG_DUPLICATE`):
+
+```bash
+curl -s -w ' HTTP %{http_code}\n' "$GW/api/v1/bags" -H "Authorization: Bearer $(token dummy.agent)" \
+  -H 'Content-Type: application/json' -d '{"bagTag":"9900000001","passengerRef":"P-00000000000000000001","legs":[
+    {"flightNumber":"TK1981","origin":"IST","destination":"FRA",
+     "departureAt":"2030-01-01T08:00:00Z","arrivalAt":"2030-01-01T11:00:00Z"}]}' 
+```
 
 ## Known limitations
 
