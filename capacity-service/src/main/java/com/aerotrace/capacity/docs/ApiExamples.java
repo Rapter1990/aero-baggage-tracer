@@ -48,7 +48,7 @@ public final class ApiExamples {
 
   public static final String VALIDATION_ERROR =
       """
-      {"code":"VALIDATION_ERROR","message":"The request is not valid","status":400,\
+      {"code":"VALIDATION_ERROR","message":"Request validation failed","status":400,\
       "path":"/api/v1/capacity/reservations","validationErrors":{"slots":"must be greater than or equal to 1"},\
       "timestamp":"2026-11-14T10:15:30.123Z","correlationId":"b6c1d1e0-3a4f-4f0e-9d2a-5d7f0c2f8a11"}\
       """;

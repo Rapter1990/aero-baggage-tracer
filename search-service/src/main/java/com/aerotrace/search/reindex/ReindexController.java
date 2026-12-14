@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -32,6 +33,7 @@ class ReindexController {
   }
 
   @PostMapping(ApiPaths.REINDEX)
+  @ResponseStatus(HttpStatus.ACCEPTED)
   @Operation(
       summary = "Start a rebuild",
       description =

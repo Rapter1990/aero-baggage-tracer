@@ -76,7 +76,7 @@ public final class ApiExamples {
 
   public static final String VALIDATION_ERROR =
       """
-      {"code":"VALIDATION_ERROR","message":"Validation failed","status":400,\
+      {"code":"VALIDATION_ERROR","message":"Request validation failed","status":400,\
       "path":"/api/v1/recovery-cases",\
       "validationErrors":{"bagTag":"bagTag must be a 10-digit bag tag"},\
       "timestamp":"2026-11-14T10:15:30.123Z","correlationId":"b6c1d1e0-3a4f-4f0e-9d2a-5d7f0c2f8a11"}\

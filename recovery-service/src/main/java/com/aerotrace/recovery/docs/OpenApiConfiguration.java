@@ -121,4 +121,9 @@ class OpenApiConfiguration {
       throw new IllegalStateException("Invalid OpenAPI example", e);
     }
   }
+
+  @Bean
+  OpenApiCustomizer documentOperationExamples() {
+    return OperationExamples::apply;
+  }
 }
