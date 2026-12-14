@@ -472,13 +472,25 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 ## #23 Documentation & submission artifacts
 `[docs] [priority:p1]` · Spec §19, §22
 
-**Scope**
-- README (clone → run → seed → observe), architecture + sequence diagrams.
-- OpenAPI specs with success/validation/conflict/forbidden examples; curl happy/failure paths; Postman collection.
-- ADRs: state management, exactly-once business effects, Redis fallback/degraded mode, data migration, (Config Server).
-- Grafana exports/screenshots, tracing evidence, Kafka replay dataset.
+**Scope** (the remaining gaps)
+- README: clone step, architecture section, links to all API documents, stale statements corrected.
+- One architecture diagram and one end-to-end sequence diagram (Mermaid).
+- OpenAPI examples missing in journey, recovery, capacity and search. Java changes are limited to annotations, example constants and their tests.
+- curl happy and refusal examples.
+- ADR on state management.
+- Captured tracing evidence; Grafana dashboard screenshots are optional.
+- Already in place: Postman collection, ADRs 0001 (Redis degraded mode), 0006 (exactly-once business effects) and 0007 (data migration), Grafana dashboard JSON, Kafka replay dataset.
+- Out of scope: committed OpenAPI export files (documents stay served at `/v3/api-docs`), the Config Server ADR (#6), behaviour changes.
 
 **Acceptance criteria**
+- [ ] README starts from `git clone`, and its Contents and API tables link every document in `docs/apis/`, including `NOTIFICATION-API.md`.
+- [ ] README states which services export telemetry, matching the Compose configuration.
+- [ ] An architecture diagram, linked from the README Contents, shows every service, the Kafka topics between them, PostgreSQL, Redis, Elasticsearch and Eureka.
+- [ ] A sequence diagram covers scan → risk event → recovery case → capacity reservation → notification and search indexing.
+- [ ] `/v3/api-docs` of journey, recovery, capacity and search has explicit success, validation (400) and forbidden (403) examples, and conflict (409) examples where the operation can return 409. A test per service checks this.
+- [ ] identity, journey, recovery, capacity, search and notification each have at least one curl happy path and one refusal with its expected status and error code, runnable against the seeded Compose stack, with the required shell stated.
+- [ ] An ADR in `docs/adr/` records state management: the recovery state machine, optimistic locking, transition history and the Kafka Streams state stores.
+- [ ] The repo holds the output of a successful `trace_check.py` run and one screenshot of the matching Tempo trace, with date and commit, and no tokens or passenger PII.
 - [ ] Reviewer can reproduce the "definition of done" scenario in §22 from the README alone.
 
 ---
