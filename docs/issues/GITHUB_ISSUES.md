@@ -3,7 +3,7 @@
 Derived from the AeroTrace case study; its business rules and acceptance tests are in `docs/requirements/`. Each `##` section is one issue (title = heading).
 Suggested labels in `[brackets]`. Section numbers (§), BR-xx and AT-xx refer to the case study; their exact wording and the owning issue of each are in `docs/requirements/`.
 
-**Suggested build order:** #1 → #2 → #3 → #4 → #5 → #6 → #8 → #7 → #9/#10/#11 (parallel) → #12 → #28/#29 → #13 → #14–#20 (cross-cutting, start early) → #21–#23.
+**Suggested build order:** #1 → #2 → #3 → #4 → #5 → #6 → #8 → #7 → #9/#10/#11 (parallel) → #12 → #28/#29 → #13 → #14–#20 (cross-cutting, start early) → #21–#23 → #24 (auth hardening, follow-up of #8).
 
 ---
 
@@ -495,7 +495,7 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 
 ---
 
-## #25 Rate limiting and lockout for the authentication endpoints
+## #24 Rate limiting and lockout for the authentication endpoints
 `[module:gateway] [module:identity] [security] [priority:p1]` · Follow-up of #8 (PR#8) · Depends on #7
 
 **Description**
