@@ -80,6 +80,11 @@ aerotrace:
       # Password reset requests answered per typed name within the window; the next one is refused.
       max-password-reset-requests: ${IDENTITY_MAX_RESET_REQUESTS:3}
       password-reset-request-window: ${IDENTITY_RESET_REQUEST_WINDOW:15m}
+      # A session (the chain of refresh tokens that rotation makes from one sign-in) ends this long
+      # after that sign-in, however often it is refreshed. A user holds at most max-active-sessions
+      # sessions; signing in past it ends the oldest one.
+      session-max-lifetime: ${IDENTITY_SESSION_MAX_LIFETIME:30d}
+      max-active-sessions: ${IDENTITY_MAX_ACTIVE_SESSIONS:10}
     # Password hashes (BCrypt) that may run at once; 0 means one per CPU core (at least 2). A call
     # that waits longer than hash-wait for a slot is refused with a 429.
     max-concurrent-hashes: ${IDENTITY_MAX_CONCURRENT_HASHES:0}

@@ -19,6 +19,10 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  *     passwordResetRequestWindow} that are answered; the next one locks the name for reset requests
  * @param passwordResetRequestWindow the time over which reset requests are counted, and for which
  *     the name stays locked
+ * @param sessionMaxLifetime how long after the sign-in that started it a session can be refreshed
+ *     (a refresh token never outlives it)
+ * @param maxActiveSessions active refresh tokens one user can hold; signing in past it ends the
+ *     oldest session
  */
 @ConfigurationProperties(AuthConstants.PROPERTY_PREFIX)
 public record AuthProperties(
@@ -28,11 +32,19 @@ public record AuthProperties(
     @DefaultValue(AuthConstants.DEFAULT_LOCKOUT_DURATION) Duration lockoutDuration,
     @DefaultValue(AuthConstants.DEFAULT_FAILURE_WINDOW) Duration failureWindow,
     @DefaultValue(AuthConstants.DEFAULT_MAX_RESET_REQUESTS) int maxPasswordResetRequests,
-    @DefaultValue(AuthConstants.DEFAULT_RESET_REQUEST_WINDOW) Duration passwordResetRequestWindow) {
+    @DefaultValue(AuthConstants.DEFAULT_RESET_REQUEST_WINDOW) Duration passwordResetRequestWindow,
+    @DefaultValue(AuthConstants.DEFAULT_SESSION_MAX_LIFETIME) Duration sessionMaxLifetime,
+    @DefaultValue(AuthConstants.DEFAULT_MAX_ACTIVE_SESSIONS) int maxActiveSessions) {
 
   public AuthProperties {
     if (maxFailedLogins < 1 || maxPasswordResetRequests < 1) {
       throw new IllegalArgumentException("The attempt limits must be at least 1");
+    }
+    if (maxActiveSessions < 1) {
+      throw new IllegalArgumentException("A user needs room for at least 1 session");
+    }
+    if (sessionMaxLifetime.isZero() || sessionMaxLifetime.isNegative()) {
+      throw new IllegalArgumentException("The session lifetime must be positive");
     }
   }
 }

@@ -13,6 +13,7 @@ import com.aerotrace.identity.base.AbstractRestControllerTest;
 import com.aerotrace.identity.model.dto.response.ForgotPasswordResponse;
 import com.aerotrace.identity.model.dto.response.LogoutResponse;
 import com.aerotrace.identity.model.dto.response.RegisteredUserResponse;
+import com.aerotrace.identity.model.dto.response.RegistrationAcceptedResponse;
 import com.aerotrace.identity.model.dto.response.TokenResponse;
 import java.time.Instant;
 import java.util.List;
@@ -42,8 +43,24 @@ class AuthControllerTest extends AbstractRestControllerTest {
   private static final Instant NOW = Instant.parse("2026-11-12T10:15:30Z");
 
   @Test
-  void shouldRegisterAndAnswer201InTheEnvelope() throws Exception {
-    when(authService.register(any(), any()))
+  void shouldAnswer202WithOnlyAFixedMessageForAPassengerRegistration() throws Exception {
+    when(authService.registerPassenger(any()))
+        .thenReturn(new RegistrationAcceptedResponse("Registration received."));
+
+    submit("/api/v1/auth/register", VALID_REGISTER)
+        .andExpect(status().isAccepted())
+        .andExpect(
+            header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+        .andExpect(jsonPath("$.success").value(true))
+        .andExpect(jsonPath("$.data.message").value("Registration received."))
+        .andExpect(jsonPath("$.data.username").doesNotExist())
+        .andExpect(jsonPath("$.data.id").doesNotExist());
+    verify(authService, never()).registerStaff(any(), any());
+  }
+
+  @Test
+  void shouldRegisterStaffAndAnswer201InTheEnvelope() throws Exception {
+    when(authService.registerStaff(any(), any()))
         .thenReturn(
             new RegisteredUserResponse(
                 UUID.randomUUID(),
@@ -55,7 +72,7 @@ class AuthControllerTest extends AbstractRestControllerTest {
                 NOW,
                 "system"));
 
-    submit("/api/v1/auth/register", VALID_REGISTER)
+    submit("/api/v1/auth/register", VALID_REGISTER.replace("}", ",\"role\":\"AGENT\"}"))
         .andExpect(status().isCreated())
         .andExpect(
             header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
@@ -84,7 +101,8 @@ class AuthControllerTest extends AbstractRestControllerTest {
                   .doesNotContain("not-an-email")
                   .doesNotContain("short");
             });
-    verify(authService, never()).register(any(), any());
+    verify(authService, never()).registerPassenger(any());
+    verify(authService, never()).registerStaff(any(), any());
   }
 
   @Test

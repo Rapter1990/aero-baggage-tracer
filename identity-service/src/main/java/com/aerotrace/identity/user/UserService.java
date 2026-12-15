@@ -10,6 +10,7 @@ import com.aerotrace.identity.model.entity.AppUserEntity;
 import com.aerotrace.identity.model.mapper.IdentityMapper;
 import com.aerotrace.identity.repository.AppUserRepository;
 import java.nio.charset.StandardCharsets;
+import java.sql.SQLException;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
@@ -45,10 +46,24 @@ public class UserService {
    * Creates an account. Passengers get a generated passenger reference, staff get none.
    *
    * @throws ApiException {@code USER_ALREADY_EXISTS} when the username or email is taken, or {@code
-   *     VALIDATION_ERROR} when the password is longer than BCrypt can use or no role is given
+   *     VALIDATION_ERROR} when the password is longer than BCrypt can use, no role is given or a
+   *     value breaks a database rule
    */
-  @Transactional
   public AppUser create(
+      String username, String email, String fullName, String rawPassword, Set<Role> roles) {
+    return createIfAbsent(username, email, fullName, rawPassword, roles)
+        .orElseThrow(UserService::alreadyExists);
+  }
+
+  /**
+   * Creates an account unless the username or email is taken, and says which happened. The password
+   * is hashed first in both cases, so both take about the same time: the caller can answer the same
+   * way for a new and for an existing name.
+   *
+   * @throws ApiException {@code VALIDATION_ERROR} when the password is longer than BCrypt can use,
+   *     no role is given or a value breaks a database rule
+   */
+  public Optional<AppUser> createIfAbsent(
       String username, String email, String fullName, String rawPassword, Set<Role> roles) {
     if (roles == null || roles.isEmpty()) {
       throw new ApiException(ErrorCode.VALIDATION_ERROR, ApiMessages.ROLE_REQUIRED);
@@ -58,9 +73,10 @@ public class UserService {
     }
     String normalizedUsername = normalize(username);
     String normalizedEmail = normalize(email);
+    String passwordHash = encoder.encode(rawPassword);
     if (users.findByUsername(normalizedUsername).isPresent()
         || users.findByEmail(normalizedEmail).isPresent()) {
-      throw alreadyExists();
+      return Optional.empty();
     }
     String passengerRef = roles.contains(Role.PASSENGER) ? PassengerRef.generate() : null;
     AppUserEntity entity =
@@ -69,15 +85,29 @@ public class UserService {
             normalizedUsername,
             normalizedEmail,
             fullName.trim(),
-            encoder.encode(rawPassword),
+            passwordHash,
             passengerRef,
             roles);
     try {
-      return mapper.toDomain(users.saveAndFlush(entity));
+      return Optional.of(mapper.toDomain(users.saveAndFlush(entity)));
     } catch (DataIntegrityViolationException e) {
-      // Two registrations racing for the same name: the unique index decides.
-      throw alreadyExists();
+      if (violates(e, SQL_STATE_CHECK_VIOLATION)) {
+        // A value PostgreSQL refuses (the email form): the caller's input, not a conflict.
+        throw new ApiException(ErrorCode.VALIDATION_ERROR, ApiMessages.ACCOUNT_DETAILS_RULE);
+      }
+      if (violates(e, SQL_STATE_UNIQUE_VIOLATION)) {
+        // Two registrations racing for the same name: the unique index decides.
+        return Optional.empty();
+      }
+      // Anything else (a missing or too long value) is a fault, not "the name is taken".
+      throw e;
     }
+  }
+
+  /** The account with this id, if there is one. */
+  @Transactional(readOnly = true)
+  public Optional<AppUser> findById(UUID id) {
+    return users.findById(id).map(mapper::toDomain);
   }
 
   /** The account with this username, or this email address when the text contains an "@". */
@@ -123,6 +153,24 @@ public class UserService {
     if (!fitsBcrypt(rawPassword)) {
       throw new ApiException(ErrorCode.VALIDATION_ERROR, ApiMessages.PASSWORD_RULE);
     }
+  }
+
+  /** PostgreSQL's code for a failed CHECK constraint. */
+  private static final String SQL_STATE_CHECK_VIOLATION = "23514";
+
+  /** PostgreSQL's code for a failed unique index. */
+  private static final String SQL_STATE_UNIQUE_VIOLATION = "23505";
+
+  private static boolean violates(Throwable error, String sqlState) {
+    for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+      if (cause instanceof SQLException sql && sqlState.equals(sql.getSQLState())) {
+        return true;
+      }
+      if (cause.getCause() == cause) {
+        break;
+      }
+    }
+    return false;
   }
 
   private static ApiException alreadyExists() {

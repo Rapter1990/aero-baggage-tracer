@@ -196,6 +196,8 @@ Defaults marked "Compose" are for local use only.
 | `IDENTITY_LOCKOUT_DURATION` | identity-service | How long a name stays locked | `15m` |
 | `IDENTITY_MAX_RESET_REQUESTS` | identity-service | Reset requests per name per window | `3` |
 | `IDENTITY_RESET_REQUEST_WINDOW` | identity-service | Window for reset requests | `15m` |
+| `IDENTITY_SESSION_MAX_LIFETIME` | identity-service | A session ends this long after its sign-in, however often it is refreshed | `30d` |
+| `IDENTITY_MAX_ACTIVE_SESSIONS` | identity-service | Active sessions per user; signing in past it ends the oldest | `10` |
 | `IDENTITY_MAX_CONCURRENT_HASHES` | identity-service | Password hashes running at once | `0` = one per CPU (min 2) |
 | `IDENTITY_HASH_WAIT` | identity-service | Wait for a hash slot, then `429` | `2s` |
 | `JOURNEY_MIN_CONNECTION_TIME` | journey-service | Shortest time between two legs | `45m` |
@@ -496,13 +498,14 @@ A request that is too early gets a `429`. Its `Retry-After` header gives the sec
 | Password reset | `forgot-password` returns the reset token (no mail yet) |
 | Password reset | Anyone knowing a username can take over |
 | Password reset | **Keep it away from untrusted callers** |
-| Registration | `409` reveals which accounts exist |
-| Sessions | Sliding: each refresh issues 7 more days |
-| Sessions | No absolute session limit |
-| Staff accounts | Roles come from token (≤15 min old) |
+| Registration | A passenger registration answers `202`, the same for a taken name. No verification mail yet: a new account works at once, so registering and then signing in still shows whether a name was free |
+| Registration | Staff creation by an ADMIN still answers `409` for a taken name |
+| Sessions | A refresh token is valid 7 days, but a session ends 30 days after its sign-in |
+| Sessions | At most 10 active sessions per user; the oldest is ended |
+| Staff accounts | Creating staff reads the caller's roles and enabled flag from the database |
 | Refresh tokens | Reuse after 10 seconds ends all sessions |
 | Refresh tokens | Expired rows deleted hourly after a day |
-| Access tokens | Cannot be revoked before they expire |
+| Access tokens | Cannot be revoked before they expire (a disabled or demoted user keeps what the token allows, except creating staff) |
 | Access tokens | Valid 15 minutes plus a minute of skew |
 | Audit trail | Triggers keep it immutable; owner can drop them |
 | Audit trail | Use a restricted runtime role where it matters |

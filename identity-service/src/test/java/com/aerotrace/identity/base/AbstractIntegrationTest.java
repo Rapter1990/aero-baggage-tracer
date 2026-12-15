@@ -102,7 +102,7 @@ public abstract class AbstractIntegrationTest extends AbstractTestContainerConfi
                 PASSWORD,
                 "fullName",
                 "Test Passenger"));
-    if (response.statusCode() != 201) {
+    if (response.statusCode() != 202) {
       throw new IllegalStateException("Registration failed: " + response.statusCode());
     }
     return username;

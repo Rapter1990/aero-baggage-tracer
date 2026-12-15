@@ -26,6 +26,7 @@ public record RegisterRequest(
         String username,
     @NotBlank(message = ApiMessages.MUST_NOT_BE_BLANK)
         @Email(message = ApiMessages.MUST_BE_EMAIL)
+        @Pattern(regexp = UserRules.EMAIL_PATTERN, message = ApiMessages.EMAIL_FORM)
         @Size(max = UserRules.MAX_EMAIL_LENGTH, message = ApiMessages.TOO_LONG)
         String email,
     @NotBlank(message = ApiMessages.MUST_NOT_BE_BLANK)

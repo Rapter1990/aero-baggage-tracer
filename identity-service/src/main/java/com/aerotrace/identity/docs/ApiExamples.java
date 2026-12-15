@@ -71,6 +71,12 @@ public final class ApiExamples {
       "timestamp":"2026-11-12T10:15:30.123Z","correlationId":"b6c1d1e0-3a4f-4f0e-9d2a-5d7f0c2f8a11"}\
       """;
 
+  public static final String REGISTRATION_ACCEPTED =
+      """
+      {"success":true,"data":{"message":"Registration received. If the username and email can be \
+      used, you can sign in with them."},"timestamp":"2026-11-12T10:15:30.123Z"}\
+      """;
+
   public static final String REGISTERED =
       """
       {"success":true,"data":{"id":"3f0c5e1e-8d1b-4b0e-9a55-0c7c1d1f6a10","username":"ayse.kaya",\

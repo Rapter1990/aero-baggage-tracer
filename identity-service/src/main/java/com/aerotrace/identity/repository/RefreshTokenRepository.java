@@ -2,6 +2,7 @@ package com.aerotrace.identity.repository;
 
 import com.aerotrace.identity.model.entity.RefreshTokenEntity;
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -35,6 +36,12 @@ public interface RefreshTokenRepository extends JpaRepository<RefreshTokenEntity
           + "where t.user.id = :userId and t.revokedAt is null")
   int revokeAllActiveForUser(
       @Param("userId") UUID userId, @Param("now") Instant now, @Param("reason") String reason);
+
+  /** The ids of the tokens of a user that can still be exchanged, the oldest session first. */
+  @Query(
+      "select t.id from RefreshTokenEntity t where t.user.id = :userId and t.revokedAt is null "
+          + "and t.expiresAt > :now order by t.sessionStartedAt asc, t.createdAt asc, t.id asc")
+  List<UUID> findActiveIdsOldestFirst(@Param("userId") UUID userId, @Param("now") Instant now);
 
   /** Deletes tokens that expired before the cutoff; returns how many. */
   @Transactional

@@ -113,8 +113,9 @@ class SchemaMigrationTest extends AbstractIntegrationTest {
 
   private void insertRefreshToken(UUID user, String hash) {
     jdbc.sql(
-            "insert into identity.refresh_token (id, user_id, token_hash, expires_at, created_at) "
-                + "values (gen_random_uuid(), :u, :h, now() + interval '1 day', now())")
+            "insert into identity.refresh_token "
+                + "(id, user_id, token_hash, expires_at, created_at, session_started_at) "
+                + "values (gen_random_uuid(), :u, :h, now() + interval '1 day', now(), now())")
         .param("u", user)
         .param("h", hash)
         .update();

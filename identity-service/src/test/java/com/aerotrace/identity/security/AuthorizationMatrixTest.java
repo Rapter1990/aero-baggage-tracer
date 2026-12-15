@@ -2,9 +2,12 @@ package com.aerotrace.identity.security;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.aerotrace.common.security.Role;
 import com.aerotrace.identity.base.AbstractIntegrationTest;
+import com.aerotrace.identity.model.domain.AppUser;
 import com.aerotrace.identity.security.jwt.JwtTokenService;
 import com.aerotrace.identity.support.TestKeys;
+import com.aerotrace.identity.user.UserService;
 import com.nimbusds.jose.JWSAlgorithm;
 import com.nimbusds.jose.JWSHeader;
 import com.nimbusds.jose.crypto.RSASSASigner;
@@ -18,6 +21,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -42,7 +46,7 @@ class AuthorizationMatrixTest extends AbstractIntegrationTest {
     PUBLIC,
     /** Registers a passenger: no token needed, but a token that is sent must be genuine. */
     REGISTER_PASSENGER,
-    /** Registers a staff account: only an ADMIN. */
+    /** Registers a staff account: only a user who is an enabled ADMIN in the database. */
     REGISTER_STAFF,
     /** A path that exists, called with a method it does not have. */
     WRONG_METHOD,
@@ -138,13 +142,22 @@ class AuthorizationMatrixTest extends AbstractIntegrationTest {
     return switch (endpoint.access()) {
       case PUBLIC -> 200;
       case WRONG_METHOD -> 405;
-      case REGISTER_PASSENGER -> caller.anonymous || caller.valid ? 201 : 401;
+      case REGISTER_PASSENGER -> caller.anonymous || caller.valid ? 202 : 401;
       case REGISTER_STAFF -> caller == Caller.ADMIN ? 201 : caller.valid ? 403 : 401;
       case NOT_EXPOSED -> caller.valid ? 403 : 401;
     };
   }
 
   @Autowired private JwtTokenService tokens;
+  @Autowired private UserService users;
+
+  /** The token of a real, enabled ADMIN: creating staff checks the database, not the token. */
+  private String adminToken() {
+    String name = "matrix-admin-" + unique();
+    AppUser admin =
+        users.create(name, name + "@example.com", "Matrix Admin", PASSWORD, Set.of(Role.ADMIN));
+    return tokens.generateToken(admin.id().toString(), List.of("ADMIN"), null);
+  }
 
   /** A token signed with the real private key, with exactly the claims a test wants. */
   private String signed(String issuer, String audience, List<String> roles, Instant expires) {
@@ -165,7 +178,7 @@ class AuthorizationMatrixTest extends AbstractIntegrationTest {
       case PASSENGER -> valid(List.of("PASSENGER"));
       case AGENT -> valid(List.of("AGENT"));
       case DISPATCHER -> valid(List.of("DISPATCHER"));
-      case ADMIN -> valid(List.of("ADMIN"));
+      case ADMIN -> adminToken();
       case NO_ROLES -> valid(List.of());
       case UNKNOWN_ROLE -> valid(List.of("ROOT"));
       case EXPIRED ->

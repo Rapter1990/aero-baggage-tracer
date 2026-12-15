@@ -536,10 +536,16 @@ Gaps left in PR#8: refresh sessions slide forever, access tokens cannot be revok
 - Cap the number of active refresh tokens per user.
 
 **Acceptance criteria**
-- [ ] A session ends after the absolute limit even if it is refreshed continuously.
-- [ ] A demoted or disabled ADMIN cannot create staff accounts.
-- [ ] Registration answers identically for new and existing usernames and emails.
-- [ ] Tests cover each of the above.
+- [x] A session ends after the absolute limit even if it is refreshed continuously (`session-max-lifetime`, 30 days).
+- [x] A demoted or disabled ADMIN cannot create staff accounts (the caller is read from the database).
+- [ ] Registration answers identically for new and existing usernames and emails. **Partly met:** the answer is identical (`202` and a fixed message; a taken name changes nothing), but a new account works at once, so registering a name and then signing in still tells whether it was free. This closes only with email verification.
+- [x] Tests cover each of the above (`SessionHardeningTest`, `AuthServiceTest`).
+
+**Open (not part of this change)**
+- Email verification (needed to close the third criterion): no mail is sent yet, so a new account works at once; it waits for the notification-service to send mail to unverified addresses. Until then someone can also register a victim's email first and block its owner.
+- Access tokens outlive the end of a session by up to their own 15 minutes.
+- `forgot-password` still returns the reset token (dev stub, see the README limitations); it is an enumeration oracle of its own.
+- `tokens_valid_after` (revoking access tokens before they expire) is optional and not built; only staff creation re-checks the database.
 
 ---
 

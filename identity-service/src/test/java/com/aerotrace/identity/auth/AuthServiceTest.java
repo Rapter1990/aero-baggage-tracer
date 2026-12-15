@@ -17,6 +17,7 @@ import com.aerotrace.identity.audit.AuthAuditLog;
 import com.aerotrace.identity.audit.AuthEventType;
 import com.aerotrace.identity.audit.AuthOutcome;
 import com.aerotrace.identity.base.AbstractBaseServiceTest;
+import com.aerotrace.identity.constant.ApiMessages;
 import com.aerotrace.identity.model.domain.AppUser;
 import com.aerotrace.identity.model.dto.request.ForgotPasswordRequest;
 import com.aerotrace.identity.model.dto.request.LoginRequest;
@@ -26,6 +27,7 @@ import com.aerotrace.identity.model.dto.request.RegisterRequest;
 import com.aerotrace.identity.model.dto.request.ResetPasswordRequest;
 import com.aerotrace.identity.model.dto.response.ForgotPasswordResponse;
 import com.aerotrace.identity.model.dto.response.RegisteredUserResponse;
+import com.aerotrace.identity.model.dto.response.RegistrationAcceptedResponse;
 import com.aerotrace.identity.model.dto.response.TokenResponse;
 import com.aerotrace.identity.model.entity.AppUserEntity;
 import com.aerotrace.identity.model.entity.PasswordResetTokenEntity;
@@ -82,7 +84,9 @@ class AuthServiceTest extends AbstractBaseServiceTest {
             Duration.ofMinutes(15),
             Duration.ofMinutes(15),
             3,
-            Duration.ofMinutes(15));
+            Duration.ofMinutes(15),
+            Duration.ofDays(30),
+            10);
     when(throttle.recordHit(any(), any(), any(), anyInt(), any(), any()))
         .thenReturn(new LoginThrottle.Hit(false, null));
     service = newService(properties);
@@ -148,53 +152,108 @@ class AuthServiceTest extends AbstractBaseServiceTest {
 
   @Test
   void shouldRegisterAPassengerWithoutAnyToken() {
-    when(users.create(any(), any(), any(), any(), any())).thenReturn(jane);
+    when(users.createIfAbsent(any(), any(), any(), any(), any())).thenReturn(Optional.of(jane));
 
-    RegisteredUserResponse response =
-        service.register(register(null), AuthService.Caller.anonymous());
+    RegistrationAcceptedResponse response = service.registerPassenger(register(null));
 
-    assertThat(response.username()).isEqualTo("jane");
-    assertThat(response.roles()).containsExactly("PASSENGER");
-    verify(users).create("jane", "jane@example.com", "Jane Doe", PASSWORD, Set.of(Role.PASSENGER));
+    assertThat(response.message()).isEqualTo(ApiMessages.REGISTRATION_ACCEPTED);
+    verify(users)
+        .createIfAbsent("jane", "jane@example.com", "Jane Doe", PASSWORD, Set.of(Role.PASSENGER));
     verify(audit).record(AuthEventType.USER_REGISTERED, AuthOutcome.SUCCESS, "jane", jane.id());
+  }
+
+  @Test
+  void shouldAnswerAPassengerRegistrationOfATakenNameLikeANewOneAndAuditItWithoutTheName() {
+    when(users.createIfAbsent(any(), any(), any(), any(), any())).thenReturn(Optional.empty());
+
+    RegistrationAcceptedResponse response = service.registerPassenger(register(null));
+
+    assertThat(response)
+        .isEqualTo(new RegistrationAcceptedResponse(ApiMessages.REGISTRATION_ACCEPTED));
+    verify(audit).record(AuthEventType.REGISTRATION_IGNORED, AuthOutcome.FAILURE, null, null);
+  }
+
+  @Test
+  void shouldTellAPassengerRegistrationFromAStaffOne() {
+    assertThat(AuthService.isPassengerRegistration(register(null))).isTrue();
+    assertThat(AuthService.isPassengerRegistration(register(Role.PASSENGER))).isTrue();
+    assertThat(AuthService.isPassengerRegistration(register(Role.AGENT))).isFalse();
   }
 
   @Test
   void shouldAskAnAnonymousCallerForAStaffRoleToSignIn() {
     assertFails(
-        () -> service.register(register(Role.ADMIN), AuthService.Caller.anonymous()),
+        () -> service.registerStaff(register(Role.ADMIN), AuthService.Caller.anonymous()),
         ErrorCode.UNAUTHENTICATED);
     verify(users, never()).create(any(), any(), any(), any(), any());
   }
 
   @Test
   void shouldRefuseAStaffRoleToACallerWhoIsNotAnAdmin() {
-    AuthService.Caller agent = new AuthService.Caller(true, Set.of(Role.AGENT));
+    AppUser agentCaller = userWith(Set.of(Role.AGENT), true);
+    when(users.findById(agentCaller.id())).thenReturn(Optional.of(agentCaller));
 
-    assertFails(() -> service.register(register(Role.DISPATCHER), agent), ErrorCode.ACCESS_DENIED);
+    assertFails(
+        () -> service.registerStaff(register(Role.DISPATCHER), callerOf(agentCaller)),
+        ErrorCode.ACCESS_DENIED);
     verify(users, never()).create(any(), any(), any(), any(), any());
   }
 
   @Test
   void shouldLetAnAdminRegisterStaff() {
-    AppUser agent =
-        new AppUser(
-            UUID.randomUUID(),
-            "jane",
-            "j@example.com",
-            "Jane",
-            "hash",
-            null,
-            true,
-            Set.of(Role.AGENT),
-            NOW,
-            "system");
+    AppUser admin = userWith(Set.of(Role.ADMIN), true);
+    when(users.findById(admin.id())).thenReturn(Optional.of(admin));
+    AppUser agent = userWith(Set.of(Role.AGENT), true);
     when(users.create(any(), any(), any(), any(), eq(Set.of(Role.AGENT)))).thenReturn(agent);
 
-    RegisteredUserResponse response =
-        service.register(register(Role.AGENT), new AuthService.Caller(true, Set.of(Role.ADMIN)));
+    RegisteredUserResponse response = service.registerStaff(register(Role.AGENT), callerOf(admin));
 
     assertThat(response.roles()).containsExactly("AGENT");
+  }
+
+  @Test
+  void shouldTrustTheDatabaseAndNotTheTokenWhenAnAdminWasDemoted() {
+    AppUser demoted = userWith(Set.of(Role.AGENT), true);
+    when(users.findById(demoted.id())).thenReturn(Optional.of(demoted));
+    // The token still says ADMIN.
+    AuthService.Caller staleToken = new AuthService.Caller(true, demoted.id(), Set.of(Role.ADMIN));
+
+    assertFails(
+        () -> service.registerStaff(register(Role.AGENT), staleToken), ErrorCode.ACCESS_DENIED);
+    verify(users, never()).create(any(), any(), any(), any(), any());
+  }
+
+  @Test
+  void shouldRefuseADisabledAdminAndAnAdminWhoNoLongerExists() {
+    AppUser disabled = userWith(Set.of(Role.ADMIN), false);
+    when(users.findById(disabled.id())).thenReturn(Optional.of(disabled));
+    UUID gone = UUID.randomUUID();
+    when(users.findById(gone)).thenReturn(Optional.empty());
+
+    assertFails(
+        () -> service.registerStaff(register(Role.AGENT), callerOf(disabled)),
+        ErrorCode.ACCESS_DENIED);
+    assertFails(
+        () ->
+            service.registerStaff(
+                register(Role.AGENT), new AuthService.Caller(true, gone, Set.of(Role.ADMIN))),
+        ErrorCode.ACCESS_DENIED);
+    assertFails(
+        () ->
+            service.registerStaff(
+                register(Role.AGENT), new AuthService.Caller(true, null, Set.of(Role.ADMIN))),
+        ErrorCode.ACCESS_DENIED);
+    verify(users, never()).create(any(), any(), any(), any(), any());
+  }
+
+  private static AppUser userWith(Set<Role> roles, boolean enabled) {
+    return new AppUser(
+        UUID.randomUUID(), "u", "u@example.com", "U", "hash", null, enabled, roles, NOW, "system");
+  }
+
+  /** A caller whose token carries the roles the database has. */
+  private static AuthService.Caller callerOf(AppUser user) {
+    return new AuthService.Caller(true, user.id(), user.roles());
   }
 
   // ---- login ----
@@ -412,6 +471,85 @@ class AuthServiceTest extends AbstractBaseServiceTest {
     verify(refreshTokens).revoke(any(), eq(NOW), eq("ROTATED"));
     verify(refreshTokens).save(any(RefreshTokenEntity.class));
     verify(audit).record(AuthEventType.TOKEN_REFRESHED, AuthOutcome.SUCCESS, "jane", jane.id());
+  }
+
+  @Test
+  void shouldKeepTheStartOfTheSessionAndNeverIssueATokenThatOutlivesIt() {
+    // The session started 29 days ago: 1 day is left of its 30, less than the 7-day token life.
+    Instant started = NOW.minus(Duration.ofDays(29));
+    String raw = issueRefreshTokenOfSession(started);
+
+    TokenResponse tokens = service.refreshToken(new RefreshTokenRequest(raw));
+
+    assertThat(tokens.refreshTokenExpiresAt()).isEqualTo(started.plus(Duration.ofDays(30)));
+    ArgumentCaptor<RefreshTokenEntity> saved = ArgumentCaptor.forClass(RefreshTokenEntity.class);
+    verify(refreshTokens).save(saved.capture());
+    assertThat(saved.getValue().getSessionStartedAt()).isEqualTo(started);
+    verify(jwtTokens).generateRefreshToken(anyString(), eq(Duration.ofDays(1)));
+  }
+
+  @Test
+  void shouldRefuseARefreshOnceTheSessionReachedItsAbsoluteLimit() {
+    String raw = issueRefreshTokenOfSession(NOW.minus(Duration.ofDays(30)));
+
+    assertFails(
+        () -> service.refreshToken(new RefreshTokenRequest(raw)), ErrorCode.UNAUTHENTICATED);
+
+    verify(refreshTokens, never()).save(any());
+    verify(refreshTokens, never()).revoke(any(), any(), any());
+  }
+
+  private String issueRefreshTokenOfSession(Instant sessionStartedAt) {
+    String raw = TokenHashUtils.randomToken();
+    RefreshTokenEntity stored =
+        new RefreshTokenEntity(
+            janeEntity,
+            TokenHashUtils.sha256(raw),
+            NOW.plus(Duration.ofDays(3)),
+            NOW.minusSeconds(60),
+            sessionStartedAt);
+    when(refreshTokens.findByTokenHash(TokenHashUtils.sha256(raw))).thenReturn(Optional.of(stored));
+    return raw;
+  }
+
+  @Test
+  void shouldStartANewSessionAtSignInAndEndNoneBelowTheCap() {
+    when(users.findByUsernameOrEmail("jane")).thenReturn(Optional.of(jane));
+    when(users.authenticates(any(), eq(PASSWORD))).thenReturn(true);
+    when(refreshTokens.findActiveIdsOldestFirst(jane.id(), NOW))
+        .thenReturn(java.util.List.of(UUID.randomUUID(), UUID.randomUUID()));
+
+    service.login(new LoginRequest("jane", PASSWORD));
+
+    ArgumentCaptor<RefreshTokenEntity> saved = ArgumentCaptor.forClass(RefreshTokenEntity.class);
+    verify(refreshTokens).save(saved.capture());
+    assertThat(saved.getValue().getSessionStartedAt()).isEqualTo(NOW);
+    verify(refreshTokens, never()).revoke(any(), any(), any());
+  }
+
+  @Test
+  void shouldEndTheOldestSessionsWhenSigningInAtTheCap() {
+    when(users.findByUsernameOrEmail("jane")).thenReturn(Optional.of(jane));
+    when(users.authenticates(any(), eq(PASSWORD))).thenReturn(true);
+    java.util.List<UUID> active =
+        java.util.stream.Stream.generate(UUID::randomUUID).limit(11).toList();
+    when(refreshTokens.findActiveIdsOldestFirst(jane.id(), NOW)).thenReturn(active);
+
+    service.login(new LoginRequest("jane", PASSWORD));
+
+    // 11 active, a cap of 10 and one about to start: the two oldest go.
+    verify(refreshTokens).revoke(active.get(0), NOW, "EVICTED");
+    verify(refreshTokens).revoke(active.get(1), NOW, "EVICTED");
+    verify(refreshTokens, never()).revoke(eq(active.get(2)), any(), any());
+  }
+
+  @Test
+  void shouldNotEndAnySessionWhenRefreshing() {
+    String raw = issueRefreshToken(false, NOW.plusSeconds(60));
+
+    service.refreshToken(new RefreshTokenRequest(raw));
+
+    verify(refreshTokens, never()).findActiveIdsOldestFirst(any(), any());
   }
 
   @Test

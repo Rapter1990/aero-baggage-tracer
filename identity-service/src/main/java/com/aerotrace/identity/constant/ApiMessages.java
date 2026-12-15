@@ -24,6 +24,9 @@ public final class ApiMessages {
   public static final String TOKEN_TOO_LONG =
       "must be at most " + UserRules.MAX_TOKEN_LENGTH + " characters";
   public static final String MUST_BE_EMAIL = "must be a valid email address";
+  public static final String EMAIL_FORM =
+      "must be an email address of letters, digits and . _ % + - (ASCII only)";
+  public static final String ACCOUNT_DETAILS_RULE = "The account details break a rule.";
   public static final String USERNAME_RULE =
       "must be 3-64 characters of letters, digits, '.', '_' or '-'";
   public static final String PASSWORD_RULE =
@@ -40,6 +43,8 @@ public final class ApiMessages {
           + " characters";
 
   public static final String USER_ALREADY_EXISTS = "That username or email is already registered";
+  public static final String REGISTRATION_ACCEPTED =
+      "Registration received. If the username and email can be used, you can sign in with them.";
   public static final String ROLE_REQUIRED = "A user needs at least one role";
 
   public static final String PASSWORD_RESET_STARTED =
