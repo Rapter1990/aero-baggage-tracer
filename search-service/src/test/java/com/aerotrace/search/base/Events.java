@@ -62,7 +62,7 @@ public final class Events {
         SearchTopics.EVENT_TYPE_CASE_CHANGED, 1, caseId, Instant.now(), "corr-" + caseId, payload);
   }
 
-  /** A revision 2 case event (#29): with openedAt, resolvedAt and trigger. */
+  /** A revision 2 case event (#28): with openedAt, resolvedAt and trigger. */
   public static String caseV2(CaseChangedPayload change, Instant occurredAt, String correlationId) {
     return envelope(
         SearchTopics.EVENT_TYPE_CASE_CHANGED,

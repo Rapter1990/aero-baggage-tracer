@@ -55,7 +55,7 @@ The service checks the roles itself; the gateway only checks that a token is the
 |---|---|---|
 | `bagTag` | 10 digits | the bag |
 | `airport` | 3 capital letters | the latest scan's airport, or the origin or destination of one of the bag's legs |
-| `airline` | 2 characters, `[A-Z0-9]` | a leg's airline (from the journey-service, #28) |
+| `airline` | 2 characters, `[A-Z0-9]` | a leg's airline (from the journey-service, #27) |
 | `flight` | e.g. `TK1981` | a leg's flight number |
 | `riskLevel` | `LOW`, `MEDIUM`, `HIGH` | a leg's current risk |
 | `caseState` | a recovery state | the state of a leg's current case |
@@ -194,7 +194,7 @@ sequenceDiagram
     participant A as Admin
     participant S as search-service
     participant E as Elasticsearch
-    participant O as Owners (export, #28 #29)
+    participant O as Owners (export, #27 #28)
     A->>S: POST reindex (Idempotency-Key)
     S->>E: create cases-vN+1 from the template
     S->>E: add it to cases-live (live events now write to both)
@@ -222,7 +222,7 @@ sequenceDiagram
 | Proof (AT-18) | end to end against the real journey- and recovery-service: `RebuildAgainstRealOwnersTest` (see [TRACEABILITY](../requirements/TRACEABILITY.md)) |
 | Not rebuilt | the support indexes `search-legs` (leg lookup) and `search-risk-hours` are only written to, never cleared: legs are reloaded from the bag export, risk hours from the risk topic replay; documents of legs or risk events that no longer exist at the source stay (the report would count risk hours whose events were since removed from the topic) |
 
-The export answer of the recovery-service (#29, `GET /internal/v1/export/cases`) and the journey-service (#28, `GET /internal/v1/export/bags`), see [RECOVERY-API](RECOVERY-API.md#internal-export) and [JOURNEY-API](JOURNEY-API.md#internal-export) (`ApiResponse` envelope):
+The export answer of the recovery-service (#28, `GET /internal/v1/export/cases`) and the journey-service (#27, `GET /internal/v1/export/bags`), see [RECOVERY-API](RECOVERY-API.md#internal-export) and [JOURNEY-API](JOURNEY-API.md#internal-export) (`ApiResponse` envelope):
 
 ```json
 {"success": true, "data": {"items": [ ... ], "nextAfter": "<last key or null>"}, "timestamp": "..."}
@@ -247,8 +247,8 @@ One source of truth: both sides use the common-module types, `ExportApi` (paths,
 | Poison events | to `baggage.dead-letter.v1`, like the recovery-service's consumers, once the batch's write succeeded (a batch retried during an outage publishes no duplicates) |
 | Refused by Elasticsearch | an item refused for good (mapping, keyword length) dead-letters its event; never retried forever |
 | Correlation | the envelope's `correlationId` is put into the logging context; none is generated |
-| Revision 2 of case events (#29) | the recovery-service writes revision 2: `openedAt`, `resolvedAt` and `trigger` are indexed and feed the report (resolved recoveries, mean resolution time, retries). A revision 1 event (written before #29) still indexes, with them `null` |
-| Registration events (#28) | `baggage.bag.registered.v1` (`Topics.BAG_REGISTERED`, payload `BagRegisteredPayload`), published by the journey-service once per bag with every leg and its airline |
+| Revision 2 of case events (#28) | the recovery-service writes revision 2: `openedAt`, `resolvedAt` and `trigger` are indexed and feed the report (resolved recoveries, mean resolution time, retries). A revision 1 event (written before #28) still indexes, with them `null` |
+| Registration events (#27) | `baggage.bag.registered.v1` (`Topics.BAG_REGISTERED`, payload `BagRegisteredPayload`), published by the journey-service once per bag with every leg and its airline |
 
 ## Errors
 
@@ -348,9 +348,9 @@ curl -s -w ' HTTP %{http_code}\n' "$GW/api/v1/search/bags" -H "Authorization: Be
 
 | Area | Limitation |
 |---|---|
-| Rebuild source | The export endpoints of the journey-service (#28) and the recovery-service (#29), with the shared secret `SEARCH_EXPORT_SERVICE_TOKEN` on both sides (the owners refuse every call without one outside the `local` and `dev` profiles). `docker-compose.yml` passes the same dev-only default to all three services |
-| Itinerary data | `airline`, `origin`, `destination` (and so the `airport` of cases and the report) come from `baggage.bag.registered.v1` and the bag export (#28). A case gets them when its `legId` is a journey leg id, which the recovery-service accepts (36 characters, migration `012`); a case for a leg the journey-service never registered has no airport, airline or flight |
-| Case times | `openedAt`, `resolvedAt` and `trigger` come from case events revision 2 and the case export (#29). A case indexed from a revision 1 event has none until its next event or a rebuild, and is not in the report's resolved counts or mean until then. `resolvedAt` exists only for `RESOLVED` cases |
+| Rebuild source | The export endpoints of the journey-service (#27) and the recovery-service (#28), with the shared secret `SEARCH_EXPORT_SERVICE_TOKEN` on both sides (the owners refuse every call without one outside the `local` and `dev` profiles). `docker-compose.yml` passes the same dev-only default to all three services |
+| Itinerary data | `airline`, `origin`, `destination` (and so the `airport` of cases and the report) come from `baggage.bag.registered.v1` and the bag export (#27). A case gets them when its `legId` is a journey leg id, which the recovery-service accepts (36 characters, migration `012`); a case for a leg the journey-service never registered has no airport, airline or flight |
+| Case times | `openedAt`, `resolvedAt` and `trigger` come from case events revision 2 and the case export (#28). A case indexed from a revision 1 event has none until its next event or a rebuild, and is not in the report's resolved counts or mean until then. `resolvedAt` exists only for `RESOLVED` cases |
 | Risk history | replayed from `baggage.risk.changed.v1`; history older than its retention cannot be rebuilt (it becomes compacted with #15) |
 | Watermark | `indexedThrough` and `lagSeconds` use the newest event this instance indexed; with several instances each reports its own partitions |
 | Cursor secret | required outside the dev profiles; under `local`, `dev` or `test` without it each instance signs with a random key, so a cursor only works on the instance that issued it |

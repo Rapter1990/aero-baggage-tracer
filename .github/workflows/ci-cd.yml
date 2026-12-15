@@ -302,7 +302,7 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: 1
-          # One documented exception (the development signing key, backlog #27); see the file.
+          # One documented exception (the development signing key, backlog #26); see the file.
           trivyignores: .trivyignore.yaml
 
       # Dependency review reads the repository's dependency graph (Settings > Advanced Security). Without it the

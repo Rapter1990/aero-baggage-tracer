@@ -8047,7 +8047,7 @@
     },
     {
       "name": "Search Service",
-      "description": "The search-service through the api-gateway: bag search with filters and cursor paging, the hourly airport report, the indexing lag, and the rebuild of the Elasticsearch read models (ADMIN). Staff only: a passenger is refused everywhere. Results are eventually consistent (reports carry indexedThrough and lagSeconds). The rebuild reads the export endpoints of the journey- and recovery-services (#28, #29); until they exist the job ends FAILED and the indexes stay as they were. Run with a delay of 150 ms or more between requests.",
+      "description": "The search-service through the api-gateway: bag search with filters and cursor paging, the hourly airport report, the indexing lag, and the rebuild of the Elasticsearch read models (ADMIN). Staff only: a passenger is refused everywhere. Results are eventually consistent (reports carry indexedThrough and lagSeconds). The rebuild reads the export endpoints of the journey- and recovery-services (#27, #28); until they exist the job ends FAILED and the indexes stay as they were. Run with a delay of 150 ms or more between requests.",
       "item": [
         {
           "name": "1 - Sign in",

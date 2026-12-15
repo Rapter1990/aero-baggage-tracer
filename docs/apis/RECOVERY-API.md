@@ -131,7 +131,7 @@ Opens recovery cases for bags at risk of missing a connection, moves them along 
 
 ## Internal export
 
-`GET /internal/v1/export/cases?after={caseId}&size={1..500}` (#29, [ADR 0004](../adr/0004-search-read-models-and-rebuild.md)) lets the search-service rebuild its `cases` index from this service's own state, without reading its database.
+`GET /internal/v1/export/cases?after={caseId}&size={1..500}` (#28, [ADR 0004](../adr/0004-search-read-models-and-rebuild.md)) lets the search-service rebuild its `cases` index from this service's own state, without reading its database.
 
 | Topic | Value |
 |---|---|
@@ -191,7 +191,7 @@ Every event id is stored in the same transaction as its effect, so a repeat chan
 
 While a consumer handles an event, the event's `correlationId` is in the logging context, so its log lines and the case events it writes carry it (a case opened from a risk event has the risk event's id). It is restored, never generated: an event without a valid one is handled without one.
 
-**`recovery.case.changed.v1` payload, schema revision 2** (`schemaVersion: 2`, #29). Revision 2 added the last four fields; the `.v1` topic and the first six fields are unchanged. A revision 1 event has none of them, and a consumer reads them as `null`.
+**`recovery.case.changed.v1` payload, schema revision 2** (`schemaVersion: 2`, #28). Revision 2 added the last four fields; the `.v1` topic and the first six fields are unchanged. A revision 1 event has none of them, and a consumer reads them as `null`.
 
 | Field | Since | Meaning |
 |---|---|---|

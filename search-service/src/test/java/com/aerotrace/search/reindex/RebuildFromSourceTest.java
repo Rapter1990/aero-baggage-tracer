@@ -47,7 +47,7 @@ import tools.jackson.databind.json.JsonMapper;
  * model, against a real Elasticsearch.
  *
  * <p>The source is {@link InMemorySource}, a stand-in for the recovery-service's export endpoint
- * (#29) that a test can steer (a race at a chosen page, a failing or misbehaving page). So this
+ * (#28) that a test can steer (a race at a chosen page, a failing or misbehaving page). So this
  * proves the search-service's side: paging through more than one export page, external versions,
  * the dual-alias swap, a racing stale event, a second run, and that the rebuild only read the
  * source. That the real recovery-service exports every case is proven by its own tests and, end to

@@ -30,7 +30,7 @@ import org.springframework.http.MediaType;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /**
- * {@code baggage.bag.registered.v1} (#28): registering a bag queues exactly one event in the
+ * {@code baggage.bag.registered.v1} (#27): registering a bag queues exactly one event in the
  * transactional outbox, keyed by the bag tag, with the snapshot of every leg (airline included).
  */
 class BagRegisteredEventTest extends AbstractApiTest {

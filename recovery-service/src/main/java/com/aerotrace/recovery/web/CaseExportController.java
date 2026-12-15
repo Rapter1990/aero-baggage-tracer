@@ -17,7 +17,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * {@code GET /internal/v1/export/cases?after=&size=}: every case in {@code caseId} order, as {@code
- * recovery.case.changed.v1} revision 2 carries it, for the search-service's rebuild (#29). Service
+ * recovery.case.changed.v1} revision 2 carries it, for the search-service's rebuild (#28). Service
  * token only (see {@code SecurityConfig}), no gateway route, not in the public OpenAPI document.
  */
 @Hidden
