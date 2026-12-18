@@ -384,6 +384,9 @@ jobs:
           tags: aerotrace-${{ matrix.service }}:ci
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+          # A new value per run rebuilds the OS update layer of the Dockerfile, so a cached copy from before a
+          # security fix is never scanned (the scan below fails on HIGH/CRITICAL with a fix available).
+          build-args: OS_REFRESH=${{ github.run_id }}
 
       - name: Image scan (Trivy)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
