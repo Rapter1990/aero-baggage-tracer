@@ -22,6 +22,9 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.AdminClientConfig;
+import org.apache.kafka.clients.admin.NewTopic;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
@@ -51,7 +54,30 @@ class OutboxRelayKafkaTest extends AbstractApiTest {
       if (kafka == null) {
         kafka = new KafkaContainer("apache/kafka:3.9.1");
         kafka.start();
+        createTopics();
       }
+    }
+  }
+
+  /**
+   * Creates the topics the relay writes to before any test publishes. Left to the broker's
+   * auto-creation, the first publish waits for the topic metadata, and on a slow runner that wait
+   * outlasts the producer's {@code max.block.ms} (10 s): the first test then fails with a
+   * TimeoutException and leaves events behind that break the next ones.
+   */
+  private static void createTopics() {
+    Properties config = new Properties();
+    config.put(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers());
+    try (Admin admin = Admin.create(config)) {
+      admin
+          .createTopics(
+              List.of(
+                  new NewTopic(Topics.SCAN_RECEIVED, 1, (short) 1),
+                  new NewTopic(Topics.BAG_REGISTERED, 1, (short) 1)))
+          .all()
+          .get(60, java.util.concurrent.TimeUnit.SECONDS);
+    } catch (Exception e) {
+      throw new IllegalStateException("Could not create the test topics", e);
     }
   }
 
