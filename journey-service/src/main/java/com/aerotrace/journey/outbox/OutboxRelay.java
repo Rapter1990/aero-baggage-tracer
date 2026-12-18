@@ -72,7 +72,12 @@ public class OutboxRelay {
             .register(meters);
   }
 
-  @Scheduled(fixedDelayString = "${aerotrace.journey.outbox.relay-delay:1s}")
+  // The first run waits one delay too. With no initial delay it starts at once, so even a test
+  // that turns the relay off (relay-delay: 1h) had one run at startup that raced its own
+  // publishPending() calls.
+  @Scheduled(
+      initialDelayString = "${aerotrace.journey.outbox.relay-delay:1s}",
+      fixedDelayString = "${aerotrace.journey.outbox.relay-delay:1s}")
   public void relay() {
     try {
       publishPending();
