@@ -27,7 +27,8 @@ public class LoginThrottle {
   /** What is being counted. Each scope has its own counters. */
   public enum Scope {
     LOGIN,
-    PASSWORD_RESET
+    PASSWORD_RESET,
+    VERIFICATION_RESEND
   }
 
   /**

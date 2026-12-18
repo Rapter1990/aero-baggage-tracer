@@ -32,6 +32,9 @@ management:
         enabled: false
 aerotrace:
   identity:
+    verification:
+      # No broker in the tests: a recording mailer stands in (RecordingVerificationMailer).
+      kafka-enabled: false
     # A low BCrypt cost keeps the tests fast; production uses the default.
     bcrypt-strength: 4
     jwt:

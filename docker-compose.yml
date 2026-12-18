@@ -70,8 +70,11 @@ services:
         # baggage.risk.changed.v1 is replayed from offset 0 by the search rebuild (ADR 0004): compact keeps the
         # latest event per bagTag:legId. kafka-configs also fixes a topic that already existed with `delete` only.
         /opt/kafka/bin/kafka-configs.sh --bootstrap-server $$B --alter --entity-type topics --entity-name baggage.risk.changed.v1 --add-config cleanup.policy=[compact,delete],retention.ms=7776000000
-        # Published by the journey-service (#28), read by the search-service (#15 owns its final settings).
+        # Published by the journey-service (#27), read by the search-service (#15 owns its final settings).
         $$T --bootstrap-server $$B --create --if-not-exists --topic baggage.bag.registered.v1 --partitions 6 --replication-factor 1 --config cleanup.policy=delete --config retention.ms=604800000
+        # Published by the identity-service, read by the notification-service. It carries an address and a
+        # one-time token, so events are kept an hour only.
+        $$T --bootstrap-server $$B --create --if-not-exists --topic identity.account.verification.v1 --partitions 3 --replication-factor 1 --config cleanup.policy=delete --config retention.ms=3600000
     depends_on:
       kafka:
         condition: service_healthy
@@ -291,6 +294,13 @@ services:
       # with a bind mount or a secret.
       IDENTITY_JWT_PRIVATE_KEY_LOCATION: ${IDENTITY_JWT_PRIVATE_KEY_LOCATION:-}
       IDENTITY_JWT_PUBLIC_KEY_LOCATION: ${IDENTITY_JWT_PUBLIC_KEY_LOCATION:-}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # A new passenger normally signs in only after using the token of a verification mail. The
+      # notification-service sends it through a mock provider (no real mail yet), so this stack
+      # starts without that step: Postman, the seed and the demo register and sign in at once. Set
+      # IDENTITY_EMAIL_VERIFICATION_REQUIRED=true in .env to try the real flow; without it a
+      # registration followed by a sign-in tells whether a name was free.
+      IDENTITY_EMAIL_VERIFICATION_REQUIRED: ${IDENTITY_EMAIL_VERIFICATION_REQUIRED:-false}
       OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: ${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-http://otel-collector:4318/v1/traces}
       OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: ${OTEL_EXPORTER_OTLP_METRICS_ENDPOINT:-http://otel-collector:4318/v1/metrics}
       OTEL_EXPORTER_OTLP_LOGS_ENDPOINT: ${OTEL_EXPORTER_OTLP_LOGS_ENDPOINT:-http://otel-collector:4318/v1/logs}
@@ -301,6 +311,8 @@ services:
       discovery-server:
         condition: service_healthy
       postgres:
+        condition: service_healthy
+      kafka:
         condition: service_healthy
     # Clients normally reach it through the gateway (/api/v1/auth/**); 1112 is its own port.
     ports:
@@ -511,7 +523,7 @@ services:
       # HMAC key of the paging cursors, the same for every instance, at least 32 bytes. The default
       # is for this development stack only: set your own SEARCH_CURSOR_SECRET anywhere else.
       SEARCH_CURSOR_SECRET: ${SEARCH_CURSOR_SECRET:-dev-only-search-cursor-secret-0123456789abcdef}
-      # The internal export endpoints of the owners (#28, #29) and the token they accept. The same
+      # The internal export endpoints of the owners (#27, #28) and the token they accept. The same
       # value goes to the journey-, recovery- and search-service; the default is for local runs only
       # (set SEARCH_EXPORT_SERVICE_TOKEN in .env for anything shared).
       JOURNEY_SERVICE_URL: ${JOURNEY_SERVICE_URL:-http://journey-service:1113}

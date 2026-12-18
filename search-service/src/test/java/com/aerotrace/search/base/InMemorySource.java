@@ -19,7 +19,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Primary;
 
 /**
- * A stand-in for the export endpoints of #28 and #29: the owners' state in memory, keyset-paged
+ * A stand-in for the export endpoints of #27 and #28: the owners' state in memory, keyset-paged
  * exactly as {@link SourceExportClient} specifies, with the shared contract types. It records every
  * call, so a test can show the rebuild only read, and it can block, fail or misbehave on a page,
  * which the real owners cannot be made to do.

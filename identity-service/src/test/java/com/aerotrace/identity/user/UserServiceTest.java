@@ -135,7 +135,9 @@ class UserServiceTest extends AbstractBaseServiceTest {
   @Test
   void shouldTranslateARaceOnTheUniqueIndexIntoTheSameConflict() {
     when(repository.saveAndFlush(any(AppUserEntity.class)))
-        .thenThrow(new DataIntegrityViolationException("duplicate key"));
+        .thenThrow(
+            new DataIntegrityViolationException(
+                "duplicate key", new java.sql.SQLException("duplicate", "23505")));
 
     assertThatThrownBy(
             () ->
@@ -144,6 +146,35 @@ class UserServiceTest extends AbstractBaseServiceTest {
         .isInstanceOfSatisfying(
             ApiException.class,
             e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.USER_ALREADY_EXISTS));
+  }
+
+  @Test
+  void shouldNotCallAnOtherIntegrityFailureATakenName() {
+    DataIntegrityViolationException notNull =
+        new DataIntegrityViolationException(
+            "null value", new java.sql.SQLException("null", "23502"));
+    when(repository.saveAndFlush(any(AppUserEntity.class))).thenThrow(notNull);
+
+    assertThatThrownBy(
+            () ->
+                service.createIfAbsent(
+                    "fault", "fault@example.com", "Fault", PASSWORD, Set.of(Role.PASSENGER)))
+        .isSameAs(notNull);
+  }
+
+  @Test
+  void shouldAnswerACheckViolationAsAValidationError() {
+    when(repository.saveAndFlush(any(AppUserEntity.class)))
+        .thenThrow(
+            new DataIntegrityViolationException("check", new java.sql.SQLException("ck", "23514")));
+
+    assertThatThrownBy(
+            () ->
+                service.createIfAbsent(
+                    "bad", "bad@example.com", "Bad", PASSWORD, Set.of(Role.PASSENGER)))
+        .isInstanceOfSatisfying(
+            ApiException.class,
+            e -> assertThat(e.errorCode()).isEqualTo(ErrorCode.VALIDATION_ERROR));
   }
 
   @Test

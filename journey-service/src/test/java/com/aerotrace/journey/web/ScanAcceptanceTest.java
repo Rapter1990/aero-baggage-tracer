@@ -138,7 +138,7 @@ class ScanAcceptanceTest extends AbstractApiTest {
         .andExpect(jsonPath("$.data.latestState.airport").value(ISTANBUL));
   }
 
-  /** The scan events of a bag in the outbox (its registration event is there too, #28). */
+  /** The scan events of a bag in the outbox (its registration event is there too, #27). */
   private List<OutboxEventEntity> scanEvents(String bagTag) {
     return outbox.findByMessageKeyOrderByCreatedAt(bagTag).stream()
         .filter(e -> Topics.SCAN_RECEIVED.equals(e.getTopic()))

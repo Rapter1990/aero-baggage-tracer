@@ -32,8 +32,8 @@ import tools.jackson.databind.JsonNode;
  * service token, never through the gateway:
  *
  * <ul>
- *   <li>{@code GET {recovery}/internal/v1/export/cases?after=&size=} (#29)
- *   <li>{@code GET {journey}/internal/v1/export/bags?after=&size=} (#28)
+ *   <li>{@code GET {recovery}/internal/v1/export/cases?after=&size=} (#28)
+ *   <li>{@code GET {journey}/internal/v1/export/bags?after=&size=} (#27)
  * </ul>
  *
  * The answer is the shared {@code ApiResponse} envelope with {@code data} an {@link ExportPage}

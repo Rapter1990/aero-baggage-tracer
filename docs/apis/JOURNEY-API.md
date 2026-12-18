@@ -166,7 +166,7 @@ Envelope `eventType` is `baggage.scan.received`, `schemaVersion` is `2`, `aggreg
 | Readers | Ignore unknown fields |
 | Needs the leg | Require `schemaVersion` 2 or more |
 
-**The registration event** (`baggage.bag.registered.v1`, #28)
+**The registration event** (`baggage.bag.registered.v1`, #27)
 
 Stored in the outbox in the same transaction as the bag, so it is queued exactly once per bag: a refused or duplicate registration (also under parallel requests) queues nothing. Envelope `eventType` is `baggage.bag.registered`, `schemaVersion` is `1`, `aggregateId` and the message key are the bag tag, `occurredAt` is the registration time, `correlationId` is the request's. Additive: the scan event and its topic are unchanged.
 
@@ -186,7 +186,7 @@ No passenger data: `passengerRef` stays in this service.
 
 ## Internal export
 
-`GET /internal/v1/export/bags?after={bagTag}&size={1..500}` (#28, [ADR 0004](../adr/0004-search-read-models-and-rebuild.md)) lets the search-service rebuild its `journeys` index and its leg lookup from this service's own state, without reading its database.
+`GET /internal/v1/export/bags?after={bagTag}&size={1..500}` (#27, [ADR 0004](../adr/0004-search-read-models-and-rebuild.md)) lets the search-service rebuild its `journeys` index and its leg lookup from this service's own state, without reading its database.
 
 | Topic | Value |
 |---|---|

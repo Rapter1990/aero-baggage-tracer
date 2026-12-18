@@ -17,7 +17,7 @@ public final class RecoveryRules {
   public static final String EVENT_TYPE_CASE_CHANGED = "recovery.case.changed";
 
   /**
-   * Revision 2 added openedAt, resolvedAt, trigger and assignedTo to the case payload (#29). An
+   * Revision 2 added openedAt, resolvedAt, trigger and assignedTo to the case payload (#28). An
    * additive revision inside the .v1 topic: consumers read revision 1 events with them as null.
    */
   public static final int CASE_EVENT_SCHEMA_VERSION = 2;

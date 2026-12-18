@@ -196,6 +196,10 @@ Defaults marked "Compose" are for local use only.
 | `IDENTITY_LOCKOUT_DURATION` | identity-service | How long a name stays locked | `15m` |
 | `IDENTITY_MAX_RESET_REQUESTS` | identity-service | Reset requests per name per window | `3` |
 | `IDENTITY_RESET_REQUEST_WINDOW` | identity-service | Window for reset requests | `15m` |
+| `IDENTITY_SESSION_MAX_LIFETIME` | identity-service | A session ends this long after its sign-in, however often it is refreshed | `30d` |
+| `IDENTITY_MAX_ACTIVE_SESSIONS` | identity-service | Active sessions per user; signing in past it ends the oldest | `10` |
+| `IDENTITY_EMAIL_VERIFICATION_REQUIRED` | identity-service | A new passenger signs in only after using the token of the verification mail. `docker-compose.yml` sets `false` (the mail provider is a mock) | `true` |
+| `IDENTITY_EMAIL_VERIFICATION_TTL` | identity-service | How long the token works; an unverified account is deleted a day after it | `24h` |
 | `IDENTITY_MAX_CONCURRENT_HASHES` | identity-service | Password hashes running at once | `0` = one per CPU (min 2) |
 | `IDENTITY_HASH_WAIT` | identity-service | Wait for a hash slot, then `429` | `2s` |
 | `JOURNEY_MIN_CONNECTION_TIME` | journey-service | Shortest time between two legs | `45m` |
@@ -223,7 +227,7 @@ Defaults marked "Compose" are for local use only.
 | `ELASTICSEARCH_USERNAME` | search-service | The Elasticsearch user. Required outside the `local`/`dev`/`test` profiles; use a least-privilege user ([SEARCH-API.md](docs/apis/SEARCH-API.md#a-least-privilege-elasticsearch-user)) | `elastic` under the dev profiles; Compose: `elastic` |
 | `ELASTICSEARCH_URIS` | search-service | Where Elasticsearch answers | `http://localhost:9200` (Compose: `http://elasticsearch:9200`) |
 | `SEARCH_CURSOR_SECRET` | search-service | HMAC key of the paging cursors, the same on every instance, at least 32 bytes (e.g. `openssl rand -base64 48`). The service refuses to start without one outside the `local`/`dev`/`test` profiles; `docker-compose.yml` has a dev-only default | none in the service; under the dev profiles a random key per start |
-| `SEARCH_EXPORT_SERVICE_TOKEN` | search-, journey- and recovery-service | The shared secret of the internal export endpoints of #28 and #29 (at least 16 characters); `docker-compose.yml` passes the same dev-only default to all three, so a rebuild works out of the box | `aerotrace-local-export-token` in Compose; none in the services |
+| `SEARCH_EXPORT_SERVICE_TOKEN` | search-, journey- and recovery-service | The shared secret of the internal export endpoints of #27 and #28 (at least 16 characters); `docker-compose.yml` passes the same dev-only default to all three, so a rebuild works out of the box | `aerotrace-local-export-token` in Compose; none in the services |
 | `IDENTITY_JWT_PUBLIC_KEY_LOCATION` | search-service | The identity-service public key. Required outside the `local`/`dev`/`test` profiles | Compose: the development key bundled in the image (`classpath:keys/public.pem`) |
 | `JOURNEY_SERVICE_URL`, `RECOVERY_SERVICE_URL` | search-service | Where the export endpoints answer | `http://localhost:1113`, `http://localhost:1115` |
 | `IDENTITY_JWT_PUBLIC_KEY_LOCATION` or `IDENTITY_JWT_PUBLIC_KEY` | notification-service | The identity-service public key. Required under every profile: the service refuses to start without one (from the IDE, set e.g. `IDENTITY_JWT_PUBLIC_KEY_LOCATION=classpath:keys/public.pem` in `.env`) | none; Compose: the development key bundled in the image (`classpath:keys/public.pem`) |
@@ -394,6 +398,7 @@ In Compose, the one-shot `kafka-init` job creates the Kafka topics before journe
 | `recovery.capacity.changed.v1` | 6 | 7d |
 | `baggage.dead-letter.v1` | 3 | 30d |
 | `baggage.bag.registered.v1` | 6 | 7d (published by the journey-service, read by the search-service) |
+| `identity.account.verification.v1` | 3 | 1h (published by the identity-service, read by the notification-service; carries an address and a one-time token) |
 
 All use `cleanup.policy=delete` (except `baggage.risk.changed.v1`) and replication factor 1. The job re-applies the `compact,delete` policy of `baggage.risk.changed.v1` on every run. For another topic that already exists (for example auto-created earlier with 1 partition) the partitions are not changed: delete it once in Kafka UI to get these settings. `docker-compose-local.yml` has the same `kafka-init` job, so the topics exist with these settings when you run the services from the IDE.
 
@@ -496,13 +501,14 @@ A request that is too early gets a `429`. Its `Retry-After` header gives the sec
 | Password reset | `forgot-password` returns the reset token (no mail yet) |
 | Password reset | Anyone knowing a username can take over |
 | Password reset | **Keep it away from untrusted callers** |
-| Registration | `409` reveals which accounts exist |
-| Sessions | Sliding: each refresh issues 7 more days |
-| Sessions | No absolute session limit |
-| Staff accounts | Roles come from token (≤15 min old) |
+| Registration | A passenger registration answers `201` with a fixed message, the same for a taken name. A new account signs in only after its owner uses the token of the verification mail; unverified accounts are deleted after 24 h plus a day |
+| Registration | Staff creation by an ADMIN still answers `409` for a taken name |
+| Sessions | A refresh token is valid 7 days, but a session ends 30 days after its sign-in |
+| Sessions | At most 10 active sessions per user; the oldest is ended |
+| Staff accounts | Creating staff reads the caller's roles and enabled flag from the database |
 | Refresh tokens | Reuse after 10 seconds ends all sessions |
 | Refresh tokens | Expired rows deleted hourly after a day |
-| Access tokens | Cannot be revoked before they expire |
+| Access tokens | Cannot be revoked before they expire (a disabled or demoted user keeps what the token allows, except creating staff) |
 | Access tokens | Valid 15 minutes plus a minute of skew |
 | Audit trail | Triggers keep it immutable; owner can drop them |
 | Audit trail | Use a restricted runtime role where it matters |

@@ -18,11 +18,18 @@ RUN --mount=type=cache,target=/root/.m2,sharing=locked \
 # Step #5: Start the runtime stage from a slim JRE-only image.
 FROM eclipse-temurin:25-jre
 
-# Step #6: Apply the latest security updates, install curl (used by the health check) and create a non-root user.
-RUN apt-get update \
+# The value changes on every CI run, so the layer below is rebuilt and the latest security updates are
+# installed even when the build cache still holds an older copy of it. Not set locally: cached as before.
+ARG OS_REFRESH=none
+
+# Step #6: Apply the latest security updates, remove the unused pebble binary of the base image (its Go
+# libraries carry known CVEs), install curl (used by the health check) and create a non-root user.
+RUN : "$OS_REFRESH" \
+    && apt-get update \
     && apt-get upgrade -y \
     && apt-get install -y --no-install-recommends curl \
     && rm -rf /var/lib/apt/lists/* \
+    && rm -f /usr/bin/pebble \
     && useradd --system --uid 10001 recovery
 
 # Step #7: Run as the non-root user.

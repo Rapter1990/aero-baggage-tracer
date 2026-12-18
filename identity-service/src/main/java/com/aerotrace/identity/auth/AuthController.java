@@ -11,10 +11,12 @@ import com.aerotrace.identity.model.dto.request.LoginRequest;
 import com.aerotrace.identity.model.dto.request.LogoutRequest;
 import com.aerotrace.identity.model.dto.request.RefreshTokenRequest;
 import com.aerotrace.identity.model.dto.request.RegisterRequest;
+import com.aerotrace.identity.model.dto.request.ResendVerificationRequest;
 import com.aerotrace.identity.model.dto.request.ResetPasswordRequest;
+import com.aerotrace.identity.model.dto.request.VerifyEmailRequest;
 import com.aerotrace.identity.model.dto.response.ForgotPasswordResponse;
 import com.aerotrace.identity.model.dto.response.LogoutResponse;
-import com.aerotrace.identity.model.dto.response.RegisteredUserResponse;
+import com.aerotrace.identity.model.dto.response.MessageResponse;
 import com.aerotrace.identity.model.dto.response.TokenResponse;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -24,6 +26,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
@@ -50,18 +53,26 @@ class AuthController {
   @Operation(
       summary = "Register an account",
       description =
-          "Anyone can register a passenger account. A staff role (AGENT, DISPATCHER, ADMIN) needs "
-              + "an ADMIN access token (send it as a bearer token); without one the answer is 401, "
-              + "with another role 403. A passenger registration needs no token.",
+          "Anyone can register a passenger account, without a token. The answer is 201 and the "
+              + "same for a new account and for a username or email that is already taken (nothing "
+              + "is changed then), so it reveals nothing about who has an account. A staff role "
+              + "(AGENT, DISPATCHER, ADMIN) needs an ADMIN access token (send it as a bearer "
+              + "token): the answer is 201, or 409 for a name that is taken. Without a token the "
+              + "answer is 401, with a token whose user is not (any longer) an enabled ADMIN 403.",
       security = @SecurityRequirement(name = DocsConstants.BEARER_AUTH))
   @ApiResponses({
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
         responseCode = "201",
-        description = "The account was created.",
+        description =
+            "A passenger registration (a fixed message; the same when the name was taken) or a "
+                + "staff account (the account).",
         content =
             @Content(
                 mediaType = JSON,
-                examples = @ExampleObject(name = "registered", value = ApiExamples.REGISTERED))),
+                examples = {
+                  @ExampleObject(name = "passenger", value = ApiExamples.REGISTRATION_ACCEPTED),
+                  @ExampleObject(name = "staff", value = ApiExamples.REGISTERED)
+                })),
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
         responseCode = "400",
         description = "A field is missing or breaks a rule.",
@@ -75,7 +86,7 @@ class AuthController {
                         value = ApiExamples.REGISTER_VALIDATION_ERROR))),
     @io.swagger.v3.oas.annotations.responses.ApiResponse(
         responseCode = "409",
-        description = "The username or email is already registered.",
+        description = "A staff account: the username or email is already registered.",
         content =
             @Content(
                 mediaType = JSON,
@@ -84,13 +95,52 @@ class AuthController {
                     @ExampleObject(name = "exists", value = ApiExamples.USER_ALREADY_EXISTS)))
   })
   @PostMapping(value = ApiPaths.REGISTER, consumes = JSON, produces = JSON)
-  ResponseEntity<ApiResponse<RegisteredUserResponse>> register(
-      @Valid @RequestBody RegisterRequest request) {
+  ResponseEntity<ApiResponse<Object>> register(@Valid @RequestBody RegisterRequest request) {
+    if (AuthService.isPassengerRegistration(request)) {
+      return noStore(HttpStatus.CREATED).body(ApiResponse.success(auth.registerPassenger(request)));
+    }
     AuthService.Caller caller =
-        SecurityContextHelper.currentSubject().isPresent()
-            ? new AuthService.Caller(true, SecurityContextHelper.currentRoles())
-            : AuthService.Caller.anonymous();
-    return noStore(HttpStatus.CREATED).body(ApiResponse.success(auth.register(request, caller)));
+        SecurityContextHelper.currentSubject()
+            .map(
+                subject ->
+                    new AuthService.Caller(
+                        true, parseUserId(subject), SecurityContextHelper.currentRoles()))
+            .orElseGet(AuthService.Caller::anonymous);
+    return noStore(HttpStatus.CREATED)
+        .body(ApiResponse.success(auth.registerStaff(request, caller)));
+  }
+
+  /** The user id in the token's subject; null (and so never allowed) when it is not one. */
+  private static UUID parseUserId(String subject) {
+    try {
+      return UUID.fromString(subject);
+    } catch (IllegalArgumentException e) {
+      return null;
+    }
+  }
+
+  @Operation(
+      summary = "Verify the email address of a new account",
+      description =
+          "Send the token from the verification mail. It works once; the account can sign in "
+              + "afterwards. An unknown, used or expired token gets the same 400.",
+      security = {})
+  @PostMapping(value = ApiPaths.VERIFY_EMAIL, consumes = JSON, produces = JSON)
+  ResponseEntity<ApiResponse<MessageResponse>> verifyEmail(
+      @Valid @RequestBody VerifyEmailRequest request) {
+    return noStore(HttpStatus.OK).body(ApiResponse.success(auth.verifyEmail(request)));
+  }
+
+  @Operation(
+      summary = "Ask for the verification mail again",
+      description =
+          "Always answers 202 with the same text, whether or not the account exists or still "
+              + "needs verifying. Requests are counted per typed name; too many get a 429.",
+      security = {})
+  @PostMapping(value = ApiPaths.RESEND_VERIFICATION, consumes = JSON, produces = JSON)
+  ResponseEntity<ApiResponse<MessageResponse>> resendVerification(
+      @Valid @RequestBody ResendVerificationRequest request) {
+    return noStore(HttpStatus.ACCEPTED).body(ApiResponse.success(auth.resendVerification(request)));
   }
 
   @Operation(

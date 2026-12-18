@@ -14,6 +14,8 @@ public final class ApiPaths {
   public static final String FORGOT_PASSWORD = AUTH_BASE + "/forgot-password";
   public static final String RESET_PASSWORD = AUTH_BASE + "/reset-password";
   public static final String LOGOUT = AUTH_BASE + "/logout";
+  public static final String VERIFY_EMAIL = AUTH_BASE + "/verify-email";
+  public static final String RESEND_VERIFICATION = AUTH_BASE + "/resend-verification";
 
   public static final String API_DOCS = "/v3/api-docs";
   public static final String API_DOCS_ALL = "/v3/api-docs/**";
@@ -28,6 +30,6 @@ public final class ApiPaths {
    * other means (a password, a refresh token, a reset token).
    */
   public static final String[] PUBLIC_AUTH_CALLS = {
-    LOGIN, REFRESH_TOKEN, FORGOT_PASSWORD, RESET_PASSWORD, LOGOUT
+    LOGIN, REFRESH_TOKEN, FORGOT_PASSWORD, RESET_PASSWORD, LOGOUT, VERIFY_EMAIL, RESEND_VERIFICATION
   };
 }

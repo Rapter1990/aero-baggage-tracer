@@ -8,7 +8,7 @@ aerotrace:
       pit-keep-alive: 2m
       old-index-grace: 5m
     reindex:
-      # Records per export page of the owning services (#28, #29 allow at most 500).
+      # Records per export page of the owning services (#27, #28 allow at most 500).
       page-size: 500
     report:
       # The longest [from, to) of the airport report.

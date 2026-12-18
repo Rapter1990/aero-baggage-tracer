@@ -2,12 +2,15 @@ package com.aerotrace.identity.docs;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import com.aerotrace.common.security.Role;
 import com.aerotrace.identity.base.AbstractIntegrationTest;
+import com.aerotrace.identity.user.UserService;
 import java.net.http.HttpResponse;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.TestPropertySource;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
@@ -18,6 +21,8 @@ import tools.jackson.databind.json.JsonMapper;
  */
 @TestPropertySource(properties = "aerotrace.identity.docs.enabled=true")
 class OpenApiDocsTest extends AbstractIntegrationTest {
+
+  @Autowired private UserService users;
 
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private static final List<String> PROBLEM_FIELDS = List.of("code", "message", "status", "path");
@@ -154,6 +159,10 @@ class OpenApiDocsTest extends AbstractIntegrationTest {
     JsonNode docs = docs();
     String name = registerPassenger();
 
+    String adminName = "docs-admin-" + unique();
+    users.create(adminName, adminName + "@example.com", "Docs Admin", PASSWORD, Set.of(Role.ADMIN));
+    String admin = login(adminName, PASSWORD).get("accessToken").asString();
+    // Staff creation is the registration that still says a name is taken.
     HttpResponse<String> duplicate =
         postJson(
             "/api/v1/auth/register",
@@ -165,7 +174,22 @@ class OpenApiDocsTest extends AbstractIntegrationTest {
                 "password",
                 PASSWORD,
                 "fullName",
-                "Dup"));
+                "Dup",
+                "role",
+                "AGENT"),
+            admin);
+    HttpResponse<String> accepted =
+        postJson(
+            "/api/v1/auth/register",
+            body(
+                "username",
+                "acc-" + unique(),
+                "email",
+                "acc-" + unique() + "@example.com",
+                "password",
+                PASSWORD,
+                "fullName",
+                "Accepted"));
     HttpResponse<String> weak =
         postJson(
             "/api/v1/auth/register",
@@ -187,6 +211,8 @@ class OpenApiDocsTest extends AbstractIntegrationTest {
 
     assertSameShapeAndValues(
         example(docs, "/api/v1/auth/register", "post", "409"), JSON.readTree(duplicate.body()));
+    JsonNode acceptedExample = example(docs, "/api/v1/auth/register", "post", "201");
+    assertThat(acceptedExample.get("data")).isEqualTo(JSON.readTree(accepted.body()).get("data"));
     assertSameShapeAndValues(
         example(docs, "/api/v1/auth/register", "post", "400"), JSON.readTree(weak.body()));
     assertSameShapeAndValues(

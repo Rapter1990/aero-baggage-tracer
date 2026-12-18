@@ -3,7 +3,7 @@
 Derived from the AeroTrace case study; its business rules and acceptance tests are in `docs/requirements/`. Each `##` section is one issue (title = heading).
 Suggested labels in `[brackets]`. Section numbers (§), BR-xx and AT-xx refer to the case study; their exact wording and the owning issue of each are in `docs/requirements/`.
 
-**Suggested build order:** #1 → #2 → #3 → #4 → #5 → #6 → #8 → #7 → #9/#10/#11 (parallel) → #12 → #28/#29 → #13 → #14–#20 (cross-cutting, start early) → #21–#23 → #24 (auth hardening, follow-up of #8).
+**Suggested build order:** #1 → #2 → #3 → #4 → #5 → #6 → #8 → #7 → #9/#10/#11 (parallel) → #12 → #27/#28 → #13 → #14–#20 (cross-cutting, start early) → #21–#23 → #24 → #25 (auth and session hardening, follow-ups of #8).
 
 ---
 
@@ -289,7 +289,7 @@ Finite recovery cart / flight / bag-slot capacity with atomic reservations.
 ---
 
 ## #13 Define Search Service (Elasticsearch)
-`[module:search] [priority:p1]` · Depends on #4, #8, #9, #10, #11, #15, #17, #28, #29 (and #19 for the Grafana criterion) · Spec §5.4, §12 · ADR `docs/adr/0004-search-read-models-and-rebuild.md`
+`[module:search] [priority:p1]` · Depends on #4, #8, #9, #10, #11, #15, #17, #27, #28 (and #19 for the Grafana criterion) · Spec §5.4, §12 · ADR `docs/adr/0004-search-read-models-and-rebuild.md`
 
 **Description**
 Elasticsearch read models for journey and case search. Derived data: it can be dropped and rebuilt from the owning services (AT-18) and never writes to them.
@@ -297,7 +297,7 @@ Elasticsearch read models for journey and case search. Derived data: it can be d
 **Scope**
 - Indexer: consume `recovery.case.changed.v1` (revision 2), `baggage.bag.registered.v1`, `baggage.scan.received.v1` and `baggage.risk.changed.v1`; `cases` (`_id = caseId`, external version = payload `version`) and `journeys` (`_id = bagTag`, scripted upsert guarded by event time) indexes from a strict index template; an Elasticsearch `409` is a duplicate, not an error; offset committed after the bulk is acknowledged; poison events go to `baggage.dead-letter.v1`; the envelope `correlationId` is restored, never generated.
 - `GET /api/v1/search/bags`: optional AND-combined filters `bagTag`, `airport`, `airline`, `flight`, `riskLevel`, `caseState`; `size` default 20, maximum 100 (out of range is `400`); sort `updatedAt desc` then a stored `docId`; opaque signed cursor over a point-in-time (`search_after`); `ApiResponse{items, size, nextCursor, hasMore}`.
-- Rebuild/reconcile: `POST /api/v1/admin/search/reindex` (ADMIN, `Idempotency-Key`, `202` + `jobId`, `409 REINDEX_IN_PROGRESS`) and `GET .../reindex/{jobId}`. Source: the export endpoints of #28 and #29 and the compacted risk topic (#15); only `GET`s and consumption, source untouched. Dual-alias swap (`*-read`, `*-live`), atomic `_aliases`, old index deleted after the point-in-time keep-alive.
+- Rebuild/reconcile: `POST /api/v1/admin/search/reindex` (ADMIN, `Idempotency-Key`, `202` + `jobId`, `409 REINDEX_IN_PROGRESS`) and `GET .../reindex/{jobId}`. Source: the export endpoints of #27 and #28 and the compacted risk topic (#15); only `GET`s and consumption, source untouched. Dual-alias swap (`*-read`, `*-live`), atomic `_aliases`, old index deleted after the point-in-time keep-alive.
 - Indexing lag: `search.index.lag`, `search.index.lag.events`, `search.index.events`, `search.index.delay`; `GET /api/v1/search/index/status` (DISPATCHER, ADMIN).
 - `GET /api/v1/reports/airport/{iata}?from=&to=`: hourly UTC buckets over `[from, to)` (maximum 31 days, zero-filled) with risky bags, resolved recoveries, retries and mean resolution time as defined in the ADR; `indexedThrough` and `lagSeconds` in the response; unknown airport with no data is `200`.
 - Gateway routes `/api/v1/search/**` and `/api/v1/admin/search/**`; roles: `AGENT`, `DISPATCHER`, `ADMIN` search and report, `PASSENGER` always `403` (no `passengerRef` in the index); new error codes `SEARCH_UNAVAILABLE` (503), `REINDEX_IN_PROGRESS` (409).
@@ -385,7 +385,7 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - Sample seed data (a journey and the capacity it needs, created through the APIs with the dev accounts) by a Python script run on the host, not a Compose service, and one startup command that works in both PowerShell and Bash: `docker compose up -d` (no wrapper script).
 - Duplicate/late scan demo through the gateway. `kafka/replay/replay.ps1` writes straight to Kafka, which the journey-service does not consume: keep it for the downstream consumers and say so in `kafka/replay/README.md`.
 - If an example env file is shipped, un-ignore it (`.gitignore` ignores `.env.example`).
-- Out of scope: publishing images (#20), hardened defaults and image pinning (#27), dashboards, alerts and tracing (#19). Kubernetes/Minikube is not part of this project; Docker Compose is the only runtime.
+- Out of scope: publishing images (#20), hardened defaults and image pinning (#26), dashboards, alerts and tracing (#19). Kubernetes/Minikube is not part of this project; Docker Compose is the only runtime.
 
 **Acceptance criteria**
 - [x] On a clean clone with no `.env`, no registry login and no local AeroTrace images, `docker compose up -d` builds the working tree and starts `docker-compose.yml`.
@@ -522,7 +522,7 @@ The work is split by who knows what: the gateway sees only addresses and paths, 
 
 ---
 
-## #26 Identity: session and account hardening
+## #25 Identity: session and account hardening
 `[module:identity] [security] [priority:p2]` · Follow-up of #8 (PR#8)
 
 **Description**
@@ -536,14 +536,21 @@ Gaps left in PR#8: refresh sessions slide forever, access tokens cannot be revok
 - Cap the number of active refresh tokens per user.
 
 **Acceptance criteria**
-- [ ] A session ends after the absolute limit even if it is refreshed continuously.
-- [ ] A demoted or disabled ADMIN cannot create staff accounts.
-- [ ] Registration answers identically for new and existing usernames and emails.
-- [ ] Tests cover each of the above.
+- [x] A session ends after the absolute limit even if it is refreshed continuously (`session-max-lifetime`, 30 days).
+- [x] A demoted or disabled ADMIN cannot create staff accounts (the caller is read from the database).
+- [x] Registration answers identically for new and existing usernames and emails (`201` and a fixed message; a taken name changes nothing). A new passenger signs in only after using the token of the verification mail (`POST /verify-email`), sent through `identity.account.verification.v1` to the notification-service, so registering a name and signing in no longer tells whether it was free.
+- [x] Tests cover each of the above (`SessionHardeningTest`, `AuthServiceTest`).
+
+**Open (not part of this change)**
+- The notification-service sends the verification mail through a mock provider; an SMTP provider behind `MailProvider` is still to be written. `docker-compose.yml` therefore starts with `IDENTITY_EMAIL_VERIFICATION_REQUIRED=false`.
+- Someone who registers a victim's email first blocks its owner until the unverified account is deleted (24 h plus a day).
+- Access tokens outlive the end of a session by up to their own 15 minutes.
+- `forgot-password` still returns the reset token (dev stub, see the README limitations); it is an enumeration oracle of its own.
+- `tokens_valid_after` (revoking access tokens before they expire) is optional and not built; only staff creation re-checks the database.
 
 ---
 
-## #27 Hardened Docker Compose defaults
+## #26 Hardened Docker Compose defaults
 `[devops] [security] [priority:p2]` · Follow-up of #8 (PR#8) · Depends on #17
 
 **Description**
@@ -565,7 +572,7 @@ Gaps left in PR#8: refresh sessions slide forever, access tokens cannot be revok
 
 ---
 
-## #28 Journey: internal bag export and bag-registered event
+## #27 Journey: internal bag export and bag-registered event
 `[module:journey] [priority:p1]` · Follow-up of #9 · Needed by #13 · ADR `docs/adr/0004-search-read-models-and-rebuild.md`
 
 **Description**
@@ -583,7 +590,7 @@ The search-service must be rebuildable from the journey-service without reading 
 
 ---
 
-## #29 Recovery: internal case export and case-changed revision 2
+## #28 Recovery: internal case export and case-changed revision 2
 `[module:recovery] [priority:p1]` · Follow-up of #11 · Needed by #13 · ADR `docs/adr/0004-search-read-models-and-rebuild.md`
 
 **Description**

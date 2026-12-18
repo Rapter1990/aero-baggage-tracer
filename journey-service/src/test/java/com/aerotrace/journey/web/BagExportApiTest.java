@@ -36,7 +36,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import tools.jackson.databind.JsonNode;
 
 /**
- * The internal bag export (#28) through the real application and a real PostgreSQL: keyset paging
+ * The internal bag export (#27) through the real application and a real PostgreSQL: keyset paging
  * without gaps or repeats, the service token, read-only, and the shape the search-service reads.
  * The database is shared with other tests, so the assertions are about this test's own bags.
  */

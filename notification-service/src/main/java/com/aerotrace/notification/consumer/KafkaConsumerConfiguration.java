@@ -155,7 +155,9 @@ class KafkaConsumerConfiguration {
         // Treated as unreadable below.
       }
     }
-    if (original.toLowerCase(Locale.ROOT).contains(KafkaConstants.REASON_FIELD)) {
+    String lower = original.toLowerCase(Locale.ROOT);
+    if (KafkaConstants.PRIVATE_FIELDS.stream()
+        .anyMatch(field -> lower.contains(field.toLowerCase(Locale.ROOT)))) {
       return null;
     }
     return truncate(original);
@@ -163,7 +165,7 @@ class KafkaConsumerConfiguration {
 
   private static void dropReasons(JsonNode node) {
     if (node instanceof ObjectNode object) {
-      object.remove(KafkaConstants.REASON_FIELD);
+      KafkaConstants.PRIVATE_FIELDS.forEach(object::remove);
       for (Map.Entry<String, JsonNode> field : object.properties()) {
         dropReasons(field.getValue());
       }

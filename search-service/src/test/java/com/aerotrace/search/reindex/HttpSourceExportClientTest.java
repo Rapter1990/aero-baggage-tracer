@@ -39,7 +39,7 @@ import org.springframework.web.client.ResourceAccessException;
 /**
  * The HTTP client of the export endpoints against a stand-in server: it only sends {@code GET}s,
  * with the service token, pages by {@code after}, and reads the {@code ApiResponse} envelope with
- * the shared contract types of common-module. The real endpoints (#28, #29) are exercised end to
+ * the shared contract types of common-module. The real endpoints (#27, #28) are exercised end to
  * end by {@code RebuildAgainstRealOwnersTest}.
  */
 class HttpSourceExportClientTest {

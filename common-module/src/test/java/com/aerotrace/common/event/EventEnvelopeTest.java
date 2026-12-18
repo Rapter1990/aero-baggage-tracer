@@ -122,7 +122,8 @@ class EventEnvelopeTest {
             "recovery.case.changed.v1",
             "recovery.capacity.changed.v1",
             "baggage.dead-letter.v1",
-            "baggage.bag.registered.v1");
+            "baggage.bag.registered.v1",
+            "identity.account.verification.v1");
     assertThat(Topics.ALL).allMatch(t -> t.endsWith(".v1"));
   }
 

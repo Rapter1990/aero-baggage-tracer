@@ -119,7 +119,7 @@ class OutboxRelayKafkaTest extends AbstractApiTest {
 
     int sent = relay.publishPending();
 
-    // The three scans, and the bag's registration event (#28) before them.
+    // The three scans, and the bag's registration event (#27) before them.
     assertThat(sent).isGreaterThanOrEqualTo(4);
     assertThat(
             count(
@@ -199,7 +199,7 @@ class OutboxRelayKafkaTest extends AbstractApiTest {
       }
     }
 
-    // 4 registration events (#28) and 12 scan events, each published once.
+    // 4 registration events (#27) and 12 scan events, each published once.
     assertThat(published).isEqualTo(16);
     List<ConsumerRecord<String, String>> records = consumeFor(bags, 12);
     Set<String> eventIds = new HashSet<>();

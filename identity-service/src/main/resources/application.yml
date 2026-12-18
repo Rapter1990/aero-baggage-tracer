@@ -11,6 +11,18 @@ spring:
       include-stacktrace: never
       include-binding-errors: never
       include-exception: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      acks: all
+      properties:
+        # The verification mail is published off the request thread; these keep a missing broker
+        # from holding that thread for the producer's 60 s defaults.
+        max.block.ms: 3000
+        delivery.timeout.ms: 8000
+        request.timeout.ms: 4000
+    admin:
+      close-timeout: 2s
   config:
     # Optional local settings (see the .env section of the README); real environment variables take precedence.
     import: optional:file:.env[.properties],optional:file:../.env[.properties]
@@ -80,6 +92,17 @@ aerotrace:
       # Password reset requests answered per typed name within the window; the next one is refused.
       max-password-reset-requests: ${IDENTITY_MAX_RESET_REQUESTS:3}
       password-reset-request-window: ${IDENTITY_RESET_REQUEST_WINDOW:15m}
+      # A session (the chain of refresh tokens that rotation makes from one sign-in) ends this long
+      # after that sign-in, however often it is refreshed. A user holds at most max-active-sessions
+      # sessions; signing in past it ends the oldest one.
+      session-max-lifetime: ${IDENTITY_SESSION_MAX_LIFETIME:30d}
+      max-active-sessions: ${IDENTITY_MAX_ACTIVE_SESSIONS:10}
+    verification:
+      # A self-registered passenger signs in only after proving the address with the token of a
+      # mail (sent by the notification-service). Off only for a stack with no mail: then a
+      # registration followed by a sign-in tells whether a name was free.
+      required: ${IDENTITY_EMAIL_VERIFICATION_REQUIRED:true}
+      token-ttl: ${IDENTITY_EMAIL_VERIFICATION_TTL:24h}
     # Password hashes (BCrypt) that may run at once; 0 means one per CPU core (at least 2). A call
     # that waits longer than hash-wait for a slot is refused with a 429.
     max-concurrent-hashes: ${IDENTITY_MAX_CONCURRENT_HASHES:0}

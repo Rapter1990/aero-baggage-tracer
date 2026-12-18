@@ -212,7 +212,7 @@ class WorkflowTest(unittest.TestCase):
         for path in paths:
             self.assertNotIn("*", path)  # an exact file, never a pattern
             self.assertTrue((ROOT / path).is_file(), "stale exception: the file is gone")
-        self.assertIn("#27", ignore)  # it has an owner
+        self.assertIn("#26", ignore)  # it has an owner
         self.assertIn("statement:", ignore)
         self.assertNotIn("vulnerabilities:", ignore)  # no CVE is ignored
 

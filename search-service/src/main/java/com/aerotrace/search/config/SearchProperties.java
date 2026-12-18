@@ -92,7 +92,7 @@ public record SearchProperties(
       @DefaultValue("24h") Duration keyTtl) {}
 
   /**
-   * The internal export endpoints of the owning services (#28, #29).
+   * The internal export endpoints of the owning services (#27, #28).
    *
    * @param journeyUrl where the journey-service answers
    * @param recoveryUrl where the recovery-service answers

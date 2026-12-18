@@ -10,6 +10,12 @@ public final class UserRules {
   /** Letters, digits, dot, underscore and hyphen; matched without regard to case. */
   public static final String USERNAME_PATTERN = "(?i)[a-z0-9._-]{3,64}";
 
+  /**
+   * Plain ASCII only, so that lower-casing gives the same text in Java and in PostgreSQL. The
+   * database enforces the same form (ck_app_user_email_form).
+   */
+  public static final String EMAIL_PATTERN = "(?i)[a-z0-9._%+-]{1,64}@[a-z0-9-]+(\\.[a-z0-9-]+)+";
+
   public static final int MAX_USERNAME_LENGTH = 64;
   public static final int MAX_EMAIL_LENGTH = 150;
   public static final int MIN_FULL_NAME_LENGTH = 2;

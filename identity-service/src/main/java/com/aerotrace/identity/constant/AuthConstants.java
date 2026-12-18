@@ -12,6 +12,12 @@ public final class AuthConstants {
   public static final String DEFAULT_REFRESH_TOKEN_TTL = "7d";
   public static final String DEFAULT_PASSWORD_RESET_TTL = "15m";
 
+  /** A session ends this long after the sign-in that started it, however often it is refreshed. */
+  public static final String DEFAULT_SESSION_MAX_LIFETIME = "30d";
+
+  /** Sessions (active refresh tokens) one user can have at the same time. */
+  public static final String DEFAULT_MAX_ACTIVE_SESSIONS = "10";
+
   /** A refresh or reset token is 48 random bytes (384 bits), base64url without padding. */
   public static final int RANDOM_TOKEN_BYTES = 48;
 
@@ -27,6 +33,9 @@ public final class AuthConstants {
   public static final String REVOKED_LOGOUT = "LOGOUT";
   public static final String REVOKED_RESET = "RESET";
   public static final String REVOKED_REUSE = "REUSE";
+
+  /** The oldest session of a user, ended because the user went past the cap of active ones. */
+  public static final String REVOKED_EVICTED = "EVICTED";
 
   /** Expired token rows are kept this long (for diagnosis), then deleted. */
   public static final java.time.Duration TOKEN_RETENTION = java.time.Duration.ofDays(1);
@@ -51,6 +60,9 @@ public final class AuthConstants {
   public static final java.time.Duration BUSY_RETRY_AFTER = java.time.Duration.ofSeconds(1);
 
   public static final String TOKEN_HASH_ALGORITHM = "SHA-256";
+
+  /** An unverified account is deleted this long after its verification token expired. */
+  public static final java.time.Duration UNVERIFIED_GRACE = java.time.Duration.ofDays(1);
 
   public static final String STATUS_ACTIVE = "ACTIVE";
   public static final String STATUS_DISABLED = "DISABLED";

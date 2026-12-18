@@ -49,12 +49,27 @@ public class RefreshTokenEntity {
   @Column(name = "created_at", nullable = false, updatable = false)
   private Instant createdAt;
 
+  /** When the sign-in that started this session happened; rotation copies it to the next token. */
+  @Column(name = "session_started_at", nullable = false, updatable = false)
+  private Instant sessionStartedAt;
+
+  /** The first token of a session: the session starts now. */
   public RefreshTokenEntity(
       AppUserEntity user, String tokenHash, Instant expiresAt, Instant createdAt) {
+    this(user, tokenHash, expiresAt, createdAt, createdAt);
+  }
+
+  public RefreshTokenEntity(
+      AppUserEntity user,
+      String tokenHash,
+      Instant expiresAt,
+      Instant createdAt,
+      Instant sessionStartedAt) {
     this.user = user;
     this.tokenHash = tokenHash;
     this.expiresAt = expiresAt;
     this.createdAt = createdAt;
+    this.sessionStartedAt = sessionStartedAt;
   }
 
   public boolean isRevoked() {

@@ -11,6 +11,12 @@ public class NotificationRules {
   /** The event type of {@code recovery.case.changed.v1}. */
   public static final String EVENT_TYPE_CASE_CHANGED = "recovery.case.changed";
 
+  /** The event type identity-service writes on {@code identity.account.verification.v1}. */
+  public static final String EVENT_TYPE_ACCOUNT_VERIFICATION = "AccountVerification";
+
+  public static final int MAX_EMAIL_LENGTH = 150;
+  public static final int MAX_VERIFICATION_TOKEN_LENGTH = 512;
+
   /** The dead letters this service publishes: their own event type and schema revision. */
   public static final String EVENT_TYPE_DEAD_LETTER = "baggage.dead-letter";
 

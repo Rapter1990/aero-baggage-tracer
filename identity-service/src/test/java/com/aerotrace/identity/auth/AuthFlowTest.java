@@ -66,16 +66,20 @@ class AuthFlowTest extends AbstractIntegrationTest {
 
     assertThat(response.statusCode()).isEqualTo(201);
     assertThat(response.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
-    JsonNode data = json(response).get("data");
-    assertThat(data.get("username").asString()).isEqualTo(name);
-    assertThat(data.get("email").asString()).isEqualTo(name + "@example.com");
-    assertThat(data.get("roles")).extracting(JsonNode::asString).containsExactly("PASSENGER");
-    assertThat(data.get("status").asString()).isEqualTo("ACTIVE");
     assertThat(response.body()).doesNotContain("passengerRef").doesNotContain("password");
 
-    Claims claims = tokens.parseClaims(login(name, PASSWORD).get("accessToken").asString());
+    // Not before the address is proven: the same 401 as for a wrong password.
+    assertThat(postJson(LOGIN, body("usernameOrEmail", name, "password", PASSWORD)).statusCode())
+        .isEqualTo(401);
+    verifyEmail(name + "@example.com");
+    JsonNode tokensOfNewUser = login(name, PASSWORD);
+    Claims claims = tokens.parseClaims(tokensOfNewUser.get("accessToken").asString());
     assertThat(claims.get("passengerRef", String.class)).matches("P-[0-9]{20}");
-    assertThat(claims.getSubject()).isEqualTo(data.get("id").asString());
+    assertThat(tokensOfNewUser.get("roles"))
+        .extracting(JsonNode::asString)
+        .containsExactly("PASSENGER");
+    // Stored in lower case, so the mixed-case name and email still sign in.
+    assertThat(login(name + "@EXAMPLE.com", PASSWORD).get("accessToken").asString()).isNotBlank();
   }
 
   @Test
@@ -92,8 +96,9 @@ class AuthFlowTest extends AbstractIntegrationTest {
   }
 
   @Test
-  void refusesADuplicateUsernameOrEmailWith409() {
+  void aDuplicateUsernameOrEmailIsAnsweredLikeANewRegistrationAndCreatesNothing() {
     String name = registerPassenger();
+    long before = jdbc.sql("select count(*) from identity.app_user").query(Long.class).single();
 
     HttpResponse<String> sameName =
         postJson(
@@ -121,10 +126,11 @@ class AuthFlowTest extends AbstractIntegrationTest {
                 "Dup"));
 
     for (HttpResponse<String> response : List.of(sameName, sameEmail)) {
-      assertThat(response.statusCode()).isEqualTo(409);
-      assertThat(json(response).get("code").asString()).isEqualTo("USER_ALREADY_EXISTS");
+      assertThat(response.statusCode()).isEqualTo(201);
       assertThat(response.body()).doesNotContain(name);
     }
+    assertThat(jdbc.sql("select count(*) from identity.app_user").query(Long.class).single())
+        .isEqualTo(before);
   }
 
   @Test
@@ -207,6 +213,7 @@ class AuthFlowTest extends AbstractIntegrationTest {
             seventyTwo,
             "fullName",
             "Long Password"));
+    verifyEmail(name + "@example.com");
 
     assertThat(postJson(LOGIN, body("usernameOrEmail", name, "password", seventyTwo)).statusCode())
         .isEqualTo(200);
