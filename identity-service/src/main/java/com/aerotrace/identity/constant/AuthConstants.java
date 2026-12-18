@@ -61,6 +61,9 @@ public final class AuthConstants {
 
   public static final String TOKEN_HASH_ALGORITHM = "SHA-256";
 
+  /** An unverified account is deleted this long after its verification token expired. */
+  public static final java.time.Duration UNVERIFIED_GRACE = java.time.Duration.ofDays(1);
+
   public static final String STATUS_ACTIVE = "ACTIVE";
   public static final String STATUS_DISABLED = "DISABLED";
 }

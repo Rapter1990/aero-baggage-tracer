@@ -11,3 +11,5 @@ databaseChangeLog:
       file: db/changelog/changes/005-audit-columns.sql
   - include:
       file: db/changelog/changes/006-session-hardening.sql
+  - include:
+      file: db/changelog/changes/007-email-verification.sql

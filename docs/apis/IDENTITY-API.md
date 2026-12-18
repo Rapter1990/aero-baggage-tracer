@@ -30,18 +30,20 @@ Registers users, signs them in, issues tokens.
 
 | Call | Token | Body | What it does |
 |---|---|---|---|
-| `POST /register` | none (staff role: ADMIN) | `username`, `email`, `password`, `fullName`, `role` (optional) | A passenger: `202` with a fixed message, the same for a free and for a taken username or email. Staff: creates the account (201), or `409` for a taken name. `createdBy` in the answer is the id of the admin who registered it, or `anonymous` for a self-registration |
+| `POST /register` | none (staff role: ADMIN) | `username`, `email`, `password`, `fullName`, `role` (optional) | A passenger: `201` with a fixed message, the same for a free and for a taken username or email. Staff: creates the account (201), or `409` for a taken name. `createdBy` in the answer is the id of the admin who registered it, or `anonymous` for a self-registration |
 | `POST /login` | none | `usernameOrEmail`, `password` | Returns tokens, expiry times, roles |
 | `POST /refresh-token` | none | `refreshToken` | Returns a new token pair |
 | `POST /forgot-password` | none | `usernameOrEmail` | Starts a password reset |
 | `POST /reset-password` | none | `resetToken`, `newPassword` | Sets a new password |
 | `POST /logout` | none | `refreshToken` | Revokes the refresh token |
+| `POST /verify-email` | none | `verificationToken` | Proves the address with the token of the mail (once, 24 h); the account can sign in afterwards. Unknown, used and expired tokens get the same `400` |
+| `POST /resend-verification` | none | `usernameOrEmail` | Always `202` with the same text; mails a new token only to an account that still needs one. Counted per typed name like password resets (`429`) |
 
 Rules per call:
 
 | Call | Rule |
 |---|---|
-| `register` | Without a token: `PASSENGER` only, answered `202` whether or not the name was free |
+| `register` | Without a token: `PASSENGER` only, answered `201` whether or not the name was free |
 | `register` | `AGENT`, `DISPATCHER`, `ADMIN` need a token of a user who is an enabled ADMIN in the database now (not only in the token) |
 | `register` | A passenger registration for a taken username or email changes nothing |
 | `register` | Emails are ASCII (`a-z 0-9 . _ % + -` before the `@`) so PostgreSQL and Java lower-case them the same |
@@ -106,7 +108,7 @@ sequenceDiagram
     C->>GW: POST /api/v1/auth/register {username, email, password, fullName}
     GW->>ID: route to identity-service
     ID->>DB: insert user (BCrypt hash, passengerRef), unless the name is taken
-    ID-->>C: 202 the same answer for a new and for a taken name
+    ID-->>C: 201 the same answer for a new and for a taken name
 
     C->>GW: POST /api/v1/auth/login {usernameOrEmail, password}
     GW->>ID: route
@@ -168,8 +170,8 @@ Generated from `postman/AeroTrace.postman_collection.json`.
 
 | Step | Request | Call | Expect |
 |---|---|---|---|
-| 1.1.1 | Register passenger | `POST /api/v1/auth/register` | 202 |
-| 1.1.2 | Register passenger with the PASSENGER role spelled out | `POST /api/v1/auth/register` | 202 |
+| 1.1.1 | Register passenger | `POST /api/v1/auth/register` | 201 |
+| 1.1.2 | Register passenger with the PASSENGER role spelled out | `POST /api/v1/auth/register` | 201 |
 
 **1.2 Staff (needs an ADMIN token)**
 
@@ -187,8 +189,8 @@ Generated from `postman/AeroTrace.postman_collection.json`.
 | 1.3.2 | Register with empty fields | `POST /api/v1/auth/register` | 400 |
 | 1.3.3 | Register with an invalid email | `POST /api/v1/auth/register` | 400 |
 | 1.3.4 | Register with an unknown role | `POST /api/v1/auth/register` | 400 |
-| 1.3.5 | Register a duplicate username | `POST /api/v1/auth/register` | 202 |
-| 1.3.6 | Register a duplicate email | `POST /api/v1/auth/register` | 202 |
+| 1.3.5 | Register a duplicate username | `POST /api/v1/auth/register` | 201 |
+| 1.3.6 | Register a duplicate email | `POST /api/v1/auth/register` | 201 |
 | 1.3.7 | Register a staff role without a token | `POST /api/v1/auth/register` | 401 |
 | 1.3.8 | Register a staff role with a passenger token | `POST /api/v1/auth/register` | 403 |
 

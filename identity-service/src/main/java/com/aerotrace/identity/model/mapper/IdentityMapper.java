@@ -15,7 +15,11 @@ import org.mapstruct.Named;
 @Mapper(componentModel = "spring")
 public interface IdentityMapper {
 
-  /** Converts a stored user (roles loaded) to its immutable domain model. */
+  /**
+   * Converts a stored user (roles loaded) to its immutable domain model. An account whose address
+   * is not proven yet is not enabled: it cannot sign in or refresh, exactly like a disabled one.
+   */
+  @Mapping(target = "enabled", expression = "java(entity.isEnabled() && entity.isEmailVerified())")
   AppUser toDomain(AppUserEntity entity);
 
   /** The registration response. The passenger reference and password hash are not part of it. */

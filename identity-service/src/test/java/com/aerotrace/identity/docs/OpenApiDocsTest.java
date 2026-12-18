@@ -211,7 +211,7 @@ class OpenApiDocsTest extends AbstractIntegrationTest {
 
     assertSameShapeAndValues(
         example(docs, "/api/v1/auth/register", "post", "409"), JSON.readTree(duplicate.body()));
-    JsonNode acceptedExample = example(docs, "/api/v1/auth/register", "post", "202");
+    JsonNode acceptedExample = example(docs, "/api/v1/auth/register", "post", "201");
     assertThat(acceptedExample.get("data")).isEqualTo(JSON.readTree(accepted.body()).get("data"));
     assertSameShapeAndValues(
         example(docs, "/api/v1/auth/register", "post", "400"), JSON.readTree(weak.body()));

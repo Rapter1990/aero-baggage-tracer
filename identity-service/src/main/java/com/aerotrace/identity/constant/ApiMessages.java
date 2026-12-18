@@ -44,7 +44,11 @@ public final class ApiMessages {
 
   public static final String USER_ALREADY_EXISTS = "That username or email is already registered";
   public static final String REGISTRATION_ACCEPTED =
-      "Registration received. If the username and email can be used, you can sign in with them.";
+      "Registration received. If the username and email can be used, a mail with a link to verify the address is on its way.";
+  public static final String INVALID_VERIFICATION_TOKEN = "Invalid or expired verification token.";
+  public static final String EMAIL_VERIFIED = "The email address was verified. You can sign in.";
+  public static final String VERIFICATION_RESEND_ACCEPTED =
+      "If the account still needs to verify its address, a new mail is on its way.";
   public static final String ROLE_REQUIRED = "A user needs at least one role";
 
   public static final String PASSWORD_RESET_STARTED =

@@ -46,7 +46,7 @@ class TopicContractTest {
             .toList();
 
     assertThat(Topics.ALL).containsExactlyInAnyOrderElementsOf(declared);
-    assertThat(new HashSet<>(Topics.ALL)).hasSameSizeAs(Topics.ALL).hasSize(7);
+    assertThat(new HashSet<>(Topics.ALL)).hasSameSizeAs(Topics.ALL).hasSize(8);
     assertThat(Topics.ALL).allSatisfy(topic -> assertThat(topic).endsWith(".v1"));
   }
 

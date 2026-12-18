@@ -4,6 +4,8 @@ package com.aerotrace.identity.audit;
 public enum AuthEventType {
   USER_REGISTERED,
   REGISTRATION_IGNORED,
+  EMAIL_VERIFIED,
+  VERIFICATION_RESENT,
   TOKEN_ISSUED,
   LOGIN_FAILED,
   LOGIN_LOCKED,

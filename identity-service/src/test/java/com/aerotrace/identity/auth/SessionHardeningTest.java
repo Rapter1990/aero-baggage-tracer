@@ -168,14 +168,15 @@ class SessionHardeningTest extends AbstractIntegrationTest {
         postJson(REGISTER, registration("other-" + unique(), taken + "@example.com", PASSWORD));
 
     for (HttpResponse<String> response : java.util.List.of(isNew, sameName, sameEmail)) {
-      assertThat(response.statusCode()).isEqualTo(202);
+      assertThat(response.statusCode()).isEqualTo(201);
       assertThat(response.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
     }
     JsonNode expected = json(isNew).get("data");
     assertThat(json(sameName).get("data")).isEqualTo(expected);
     assertThat(json(sameEmail).get("data")).isEqualTo(expected);
     assertThat(isNew.body()).doesNotContain(fresh).doesNotContain("passengerRef");
-    // The new account exists; the existing one is untouched.
+    // The new account exists but cannot sign in before its owner proves the address from the mail.
+    verifyEmail(fresh + "@example.com");
     assertThat(login(fresh, PASSWORD).get("accessToken").asString()).isNotBlank();
   }
 

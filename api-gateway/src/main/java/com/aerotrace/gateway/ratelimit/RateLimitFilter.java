@@ -38,7 +38,15 @@ public class RateLimitFilter extends OncePerRequestFilter {
 
   /** Each has its own bucket; any other path under auth shares {@link #OTHER_ENDPOINT}. */
   private static final Set<String> AUTH_ENDPOINTS =
-      Set.of("login", "register", "refresh-token", "forgot-password", "reset-password", "logout");
+      Set.of(
+          "login",
+          "register",
+          "refresh-token",
+          "forgot-password",
+          "reset-password",
+          "logout",
+          "verify-email",
+          "resend-verification");
 
   private static final String OTHER_ENDPOINT = "other";
 

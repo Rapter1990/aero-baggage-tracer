@@ -142,7 +142,7 @@ class AuthorizationMatrixTest extends AbstractIntegrationTest {
     return switch (endpoint.access()) {
       case PUBLIC -> 200;
       case WRONG_METHOD -> 405;
-      case REGISTER_PASSENGER -> caller.anonymous || caller.valid ? 202 : 401;
+      case REGISTER_PASSENGER -> caller.anonymous || caller.valid ? 201 : 401;
       case REGISTER_STAFF -> caller == Caller.ADMIN ? 201 : caller.valid ? 403 : 401;
       case NOT_EXPOSED -> caller.valid ? 403 : 401;
     };

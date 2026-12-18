@@ -16,23 +16,30 @@ import com.aerotrace.identity.model.dto.request.LoginRequest;
 import com.aerotrace.identity.model.dto.request.LogoutRequest;
 import com.aerotrace.identity.model.dto.request.RefreshTokenRequest;
 import com.aerotrace.identity.model.dto.request.RegisterRequest;
+import com.aerotrace.identity.model.dto.request.ResendVerificationRequest;
 import com.aerotrace.identity.model.dto.request.ResetPasswordRequest;
+import com.aerotrace.identity.model.dto.request.VerifyEmailRequest;
 import com.aerotrace.identity.model.dto.response.ForgotPasswordResponse;
 import com.aerotrace.identity.model.dto.response.LogoutResponse;
+import com.aerotrace.identity.model.dto.response.MessageResponse;
 import com.aerotrace.identity.model.dto.response.RegisteredUserResponse;
 import com.aerotrace.identity.model.dto.response.RegistrationAcceptedResponse;
 import com.aerotrace.identity.model.dto.response.TokenResponse;
+import com.aerotrace.identity.model.entity.EmailVerificationTokenEntity;
 import com.aerotrace.identity.model.entity.PasswordResetTokenEntity;
 import com.aerotrace.identity.model.entity.RefreshTokenEntity;
 import com.aerotrace.identity.model.mapper.IdentityMapper;
 import com.aerotrace.identity.policy.AuthorizationPolicy;
 import com.aerotrace.identity.policy.Permission;
 import com.aerotrace.identity.repository.AppUserRepository;
+import com.aerotrace.identity.repository.EmailVerificationTokenRepository;
 import com.aerotrace.identity.repository.PasswordResetTokenRepository;
 import com.aerotrace.identity.repository.RefreshTokenRepository;
 import com.aerotrace.identity.security.jwt.JwtTokenService;
 import com.aerotrace.identity.user.UserService;
 import com.aerotrace.identity.util.TokenHashUtils;
+import com.aerotrace.identity.verification.VerificationMailer;
+import com.aerotrace.identity.verification.VerificationProperties;
 import io.jsonwebtoken.JwtException;
 import io.micrometer.core.instrument.MeterRegistry;
 import java.time.Clock;
@@ -86,6 +93,9 @@ public class AuthService {
   private final MeterRegistry meters;
   private final Clock clock;
   private final TransactionOperations transactions;
+  private final EmailVerificationTokenRepository verificationTokens;
+  private final VerificationProperties verification;
+  private final VerificationMailer mailer;
 
   /**
    * Who is calling: anonymous, or a signed-in user. The roles are the ones in the access token,
@@ -108,8 +118,9 @@ public class AuthService {
 
   /**
    * Registers a passenger. The answer is the same whether the account was created or the username
-   * or email was already taken (nothing is changed then), so it cannot be used to find out who has
-   * an account.
+   * or email was already taken (nothing is changed then). A new account cannot sign in until its
+   * address is proven with the token in a mail, so signing in afterwards does not tell whether the
+   * name was free either; only the owner of the address learns, from the mail.
    */
   public RegistrationAcceptedResponse registerPassenger(RegisterRequest request) {
     Optional<AppUser> created =
@@ -118,18 +129,93 @@ public class AuthService {
             request.email(),
             request.fullName(),
             request.password(),
-            Set.of(Role.PASSENGER));
+            Set.of(Role.PASSENGER),
+            !verification.required());
     if (created.isPresent()) {
       audit.record(
           AuthEventType.USER_REGISTERED,
           AuthOutcome.SUCCESS,
           created.get().username(),
           created.get().id());
+      if (verification.required()) {
+        startVerification(created.get().id(), throttleKey(request.email()));
+      }
     } else {
       // Not the typed name: it is someone else's, and the audit trail is read by staff.
       audit.record(AuthEventType.REGISTRATION_IGNORED, AuthOutcome.FAILURE, null, null);
     }
     return new RegistrationAcceptedResponse(ApiMessages.REGISTRATION_ACCEPTED);
+  }
+
+  /** Makes a token for the account and hands it to the mailer; earlier tokens stop working. */
+  private void startVerification(UUID userId, String email) {
+    Instant now = clock.instant();
+    Instant expiresAt = now.plus(verification.tokenTtl());
+    String token = TokenHashUtils.randomToken();
+    verificationTokens.invalidateAllForUser(userId, now);
+    verificationTokens.save(
+        new EmailVerificationTokenEntity(
+            userRepository.getReferenceById(userId), TokenHashUtils.sha256(token), expiresAt, now));
+    mailer.send(userId, email, token, expiresAt);
+  }
+
+  /** Proves an address with the token of the mail (once) and lets the account sign in. */
+  public MessageResponse verifyEmail(VerifyEmailRequest request) {
+    return transactions.execute(status -> applyVerification(request.verificationToken()));
+  }
+
+  private MessageResponse applyVerification(String token) {
+    Instant now = clock.instant();
+    EmailVerificationTokenEntity stored =
+        verificationTokens
+            .findByTokenHash(TokenHashUtils.sha256(token))
+            .orElseThrow(AuthService::invalidVerificationToken);
+    AppUser user = mapper.toDomain(stored.getUser());
+    if (stored.isUsed() || stored.isExpired(now)) {
+      throw invalidVerificationToken();
+    }
+    if (verificationTokens.markUsed(stored.getId(), now) == 0) {
+      throw invalidVerificationToken();
+    }
+    users.markEmailVerified(user.id());
+    audit.record(AuthEventType.EMAIL_VERIFIED, AuthOutcome.SUCCESS, user.username(), user.id());
+    return new MessageResponse(ApiMessages.EMAIL_VERIFIED);
+  }
+
+  /**
+   * Sends the verification mail again, when the account exists and still needs it. The answer is
+   * the same in every case, and requests are counted per typed name (known or not) like password
+   * reset requests, so the counting cannot be used to find accounts either.
+   */
+  public MessageResponse resendVerification(ResendVerificationRequest request) {
+    String key = throttleKey(request.usernameOrEmail());
+    Instant now = clock.instant();
+    Optional<Instant> lockedUntil =
+        throttle.lockedUntil(LoginThrottle.Scope.VERIFICATION_RESEND, key, now);
+    if (lockedUntil.isPresent()) {
+      throw refused(MetricNames.REASON_THROTTLED, lockedUntil.get(), now);
+    }
+    LoginThrottle.Hit hit =
+        throttle.recordHit(
+            LoginThrottle.Scope.VERIFICATION_RESEND,
+            key,
+            now,
+            properties.maxPasswordResetRequests() + 1,
+            properties.passwordResetRequestWindow(),
+            properties.passwordResetRequestWindow());
+    if (hit.lockedNow()) {
+      throw refused(MetricNames.REASON_THROTTLED, hit.lockedUntil(), now);
+    }
+    users
+        .findUnverified(request.usernameOrEmail())
+        .ifPresent(
+            account -> {
+              transactions.executeWithoutResult(
+                  status -> startVerification(account.id(), account.email()));
+              audit.record(
+                  AuthEventType.VERIFICATION_RESENT, AuthOutcome.SUCCESS, null, account.id());
+            });
+    return new MessageResponse(ApiMessages.VERIFICATION_RESEND_ACCEPTED);
   }
 
   /**
@@ -434,6 +520,10 @@ public class AuthService {
 
   private static ApiException invalidRefreshToken() {
     return new ApiException(ErrorCode.UNAUTHENTICATED, ApiMessages.INVALID_REFRESH_TOKEN);
+  }
+
+  private static ApiException invalidVerificationToken() {
+    return new ApiException(ErrorCode.VALIDATION_ERROR, ApiMessages.INVALID_VERIFICATION_TOKEN);
   }
 
   private static ApiException invalidResetToken() {

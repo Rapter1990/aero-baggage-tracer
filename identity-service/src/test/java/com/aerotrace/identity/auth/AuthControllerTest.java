@@ -43,12 +43,12 @@ class AuthControllerTest extends AbstractRestControllerTest {
   private static final Instant NOW = Instant.parse("2026-11-12T10:15:30Z");
 
   @Test
-  void shouldAnswer202WithOnlyAFixedMessageForAPassengerRegistration() throws Exception {
+  void shouldAnswer201WithOnlyAFixedMessageForAPassengerRegistration() throws Exception {
     when(authService.registerPassenger(any()))
         .thenReturn(new RegistrationAcceptedResponse("Registration received."));
 
     submit("/api/v1/auth/register", VALID_REGISTER)
-        .andExpect(status().isAccepted())
+        .andExpect(status().isCreated())
         .andExpect(
             header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
         .andExpect(jsonPath("$.success").value(true))

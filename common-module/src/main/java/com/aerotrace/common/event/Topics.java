@@ -29,6 +29,13 @@ public final class Topics {
    */
   public static final String BAG_REGISTERED = "baggage.bag.registered.v1";
 
+  /**
+   * Key: userId. Producer: identity-service, once per verification mail to send. The payload
+   * carries the address and a one-time secret ({@link AccountVerificationPayload}), so the topic
+   * keeps events for an hour only and no consumer may log or dead-letter them in full.
+   */
+  public static final String ACCOUNT_VERIFICATION = "identity.account.verification.v1";
+
   public static final List<String> ALL =
       List.of(
           SCAN_RECEIVED,
@@ -37,7 +44,8 @@ public final class Topics {
           CASE_CHANGED,
           CAPACITY_CHANGED,
           DEAD_LETTER,
-          BAG_REGISTERED);
+          BAG_REGISTERED,
+          ACCOUNT_VERIFICATION);
 
   private Topics() {}
 }

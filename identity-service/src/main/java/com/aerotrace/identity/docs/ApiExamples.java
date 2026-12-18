@@ -74,7 +74,7 @@ public final class ApiExamples {
   public static final String REGISTRATION_ACCEPTED =
       """
       {"success":true,"data":{"message":"Registration received. If the username and email can be \
-      used, you can sign in with them."},"timestamp":"2026-11-12T10:15:30.123Z"}\
+      used, a mail with a link to verify the address is on its way."},"timestamp":"2026-11-12T10:15:30.123Z"}\
       """;
 
   public static final String REGISTERED =

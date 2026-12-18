@@ -64,10 +64,14 @@ class AuthFlowTest extends AbstractIntegrationTest {
                 "fullName",
                 "Reg User"));
 
-    assertThat(response.statusCode()).isEqualTo(202);
+    assertThat(response.statusCode()).isEqualTo(201);
     assertThat(response.headers().firstValue("Cache-Control").orElse("")).contains("no-store");
     assertThat(response.body()).doesNotContain("passengerRef").doesNotContain("password");
 
+    // Not before the address is proven: the same 401 as for a wrong password.
+    assertThat(postJson(LOGIN, body("usernameOrEmail", name, "password", PASSWORD)).statusCode())
+        .isEqualTo(401);
+    verifyEmail(name + "@example.com");
     JsonNode tokensOfNewUser = login(name, PASSWORD);
     Claims claims = tokens.parseClaims(tokensOfNewUser.get("accessToken").asString());
     assertThat(claims.get("passengerRef", String.class)).matches("P-[0-9]{20}");
@@ -122,7 +126,7 @@ class AuthFlowTest extends AbstractIntegrationTest {
                 "Dup"));
 
     for (HttpResponse<String> response : List.of(sameName, sameEmail)) {
-      assertThat(response.statusCode()).isEqualTo(202);
+      assertThat(response.statusCode()).isEqualTo(201);
       assertThat(response.body()).doesNotContain(name);
     }
     assertThat(jdbc.sql("select count(*) from identity.app_user").query(Long.class).single())
@@ -209,6 +213,7 @@ class AuthFlowTest extends AbstractIntegrationTest {
             seventyTwo,
             "fullName",
             "Long Password"));
+    verifyEmail(name + "@example.com");
 
     assertThat(postJson(LOGIN, body("usernameOrEmail", name, "password", seventyTwo)).statusCode())
         .isEqualTo(200);

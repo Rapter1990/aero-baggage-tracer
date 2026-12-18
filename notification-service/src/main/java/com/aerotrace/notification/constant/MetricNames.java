@@ -22,6 +22,9 @@ public class MetricNames {
   /** Seconds the oldest due notification has waited past its due time; 0 when none is due. */
   public static final String OLDEST_DUE_AGE = "notification.oldest.due.age";
 
+  /** One count per verification mail, tagged {@code outcome}: {@code sent}. */
+  public static final String VERIFICATION_MAIL = "notification.verification.mail";
+
   public static final String OUTCOME = "outcome";
 
   public static final String CREATED = "created";

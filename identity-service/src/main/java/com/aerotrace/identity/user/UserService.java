@@ -65,6 +65,20 @@ public class UserService {
    */
   public Optional<AppUser> createIfAbsent(
       String username, String email, String fullName, String rawPassword, Set<Role> roles) {
+    return createIfAbsent(username, email, fullName, rawPassword, roles, true);
+  }
+
+  /**
+   * As {@link #createIfAbsent(String, String, String, String, Set)}; with {@code emailVerified}
+   * false the account cannot sign in until {@link #markEmailVerified} is called for it.
+   */
+  public Optional<AppUser> createIfAbsent(
+      String username,
+      String email,
+      String fullName,
+      String rawPassword,
+      Set<Role> roles,
+      boolean emailVerified) {
     if (roles == null || roles.isEmpty()) {
       throw new ApiException(ErrorCode.VALIDATION_ERROR, ApiMessages.ROLE_REQUIRED);
     }
@@ -87,7 +101,8 @@ public class UserService {
             fullName.trim(),
             passwordHash,
             passengerRef,
-            roles);
+            roles,
+            emailVerified);
     try {
       return Optional.of(mapper.toDomain(users.saveAndFlush(entity)));
     } catch (DataIntegrityViolationException e) {
@@ -102,6 +117,29 @@ public class UserService {
       // Anything else (a missing or too long value) is a fault, not "the name is taken".
       throw e;
     }
+  }
+
+  /** An account that has not proven its address yet. */
+  public record Unverified(UUID id, String email) {}
+
+  /** The account with this username or email, if it exists and its address is not proven. */
+  @Transactional(readOnly = true)
+  public Optional<Unverified> findUnverified(String usernameOrEmail) {
+    String key = normalize(usernameOrEmail);
+    Optional<AppUserEntity> found =
+        key.contains("@") ? users.findByEmail(key) : users.findByUsername(key);
+    return found
+        .filter(user -> !user.isEmailVerified() && user.isEnabled())
+        .map(user -> new Unverified(user.getId(), user.getEmail()));
+  }
+
+  /** Marks the address of a user as proven. */
+  @Transactional
+  public void markEmailVerified(UUID userId) {
+    users
+        .findById(userId)
+        .orElseThrow(() -> new ApiException(ErrorCode.NOT_FOUND, "User not found"))
+        .verifyEmail();
   }
 
   /** The account with this id, if there is one. */

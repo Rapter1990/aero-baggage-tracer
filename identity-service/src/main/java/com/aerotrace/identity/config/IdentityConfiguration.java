@@ -15,7 +15,11 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 @org.springframework.scheduling.annotation.EnableScheduling
 @Configuration(proxyBeanMethods = false)
-@EnableConfigurationProperties({AuthProperties.class, JwtProperties.class})
+@EnableConfigurationProperties({
+  AuthProperties.class,
+  JwtProperties.class,
+  com.aerotrace.identity.verification.VerificationProperties.class
+})
 class IdentityConfiguration {
 
   /**

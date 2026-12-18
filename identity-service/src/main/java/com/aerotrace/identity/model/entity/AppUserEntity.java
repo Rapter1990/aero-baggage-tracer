@@ -56,6 +56,10 @@ public class AppUserEntity extends AuditableEntity implements Persistable<UUID> 
   @Column(nullable = false)
   private boolean enabled = true;
 
+  /** False for a self-registered passenger until the address is proven (ADR 0006). */
+  @Column(name = "email_verified", nullable = false)
+  private boolean emailVerified = true;
+
   @ElementCollection(fetch = FetchType.EAGER)
   @CollectionTable(
       name = "user_role",
@@ -77,6 +81,19 @@ public class AppUserEntity extends AuditableEntity implements Persistable<UUID> 
       String passwordHash,
       String passengerRef,
       Set<Role> roles) {
+    this(id, username, email, fullName, passwordHash, passengerRef, roles, true);
+  }
+
+  public AppUserEntity(
+      UUID id,
+      String username,
+      String email,
+      String fullName,
+      String passwordHash,
+      String passengerRef,
+      Set<Role> roles,
+      boolean emailVerified) {
+    this.emailVerified = emailVerified;
     this.id = id;
     this.username = username;
     this.email = email;
@@ -84,6 +101,11 @@ public class AppUserEntity extends AuditableEntity implements Persistable<UUID> 
     this.passwordHash = passwordHash;
     this.passengerRef = passengerRef;
     this.roles = new HashSet<>(roles);
+  }
+
+  /** The address was proven. */
+  public void verifyEmail() {
+    this.emailVerified = true;
   }
 
   /** Replaces the password with the hash of a new one. */

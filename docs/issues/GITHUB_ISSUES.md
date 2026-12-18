@@ -538,11 +538,12 @@ Gaps left in PR#8: refresh sessions slide forever, access tokens cannot be revok
 **Acceptance criteria**
 - [x] A session ends after the absolute limit even if it is refreshed continuously (`session-max-lifetime`, 30 days).
 - [x] A demoted or disabled ADMIN cannot create staff accounts (the caller is read from the database).
-- [ ] Registration answers identically for new and existing usernames and emails. **Partly met:** the answer is identical (`202` and a fixed message; a taken name changes nothing), but a new account works at once, so registering a name and then signing in still tells whether it was free. This closes only with email verification.
+- [x] Registration answers identically for new and existing usernames and emails (`201` and a fixed message; a taken name changes nothing). A new passenger signs in only after using the token of the verification mail (`POST /verify-email`), sent through `identity.account.verification.v1` to the notification-service, so registering a name and signing in no longer tells whether it was free.
 - [x] Tests cover each of the above (`SessionHardeningTest`, `AuthServiceTest`).
 
 **Open (not part of this change)**
-- Email verification (needed to close the third criterion): no mail is sent yet, so a new account works at once; it waits for the notification-service to send mail to unverified addresses. Until then someone can also register a victim's email first and block its owner.
+- The notification-service sends the verification mail through a mock provider; an SMTP provider behind `MailProvider` is still to be written. `docker-compose.yml` therefore starts with `IDENTITY_EMAIL_VERIFICATION_REQUIRED=false`.
+- Someone who registers a victim's email first blocks its owner until the unverified account is deleted (24 h plus a day).
 - Access tokens outlive the end of a session by up to their own 15 minutes.
 - `forgot-password` still returns the reset token (dev stub, see the README limitations); it is an enumeration oracle of its own.
 - `tokens_valid_after` (revoking access tokens before they expire) is optional and not built; only staff creation re-checks the database.

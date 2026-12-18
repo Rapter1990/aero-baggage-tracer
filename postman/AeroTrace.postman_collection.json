@@ -43,7 +43,7 @@
                       "script": {
                         "type": "text/javascript",
                         "exec": [
-                          "pm.test('202 Accepted: the same answer whether or not the name was free', () => pm.response.to.have.status(202));",
+                          "pm.test('201 Created: the same answer whether or not the name was free', () => pm.response.to.have.status(201));",
                           "const body = pm.response.json();",
                           "pm.test('wrapped in the ApiResponse envelope', () => {",
                           "  pm.expect(body.success).to.eql(true);",
@@ -89,8 +89,8 @@
                       "script": {
                         "type": "text/javascript",
                         "exec": [
-                          "pm.test('202 Accepted, with only a fixed message', () => {",
-                          "  pm.response.to.have.status(202);",
+                          "pm.test('201 Created, with only a fixed message', () => {",
+                          "  pm.response.to.have.status(201);",
                           "  pm.expect(Object.keys(pm.response.json().data)).to.eql(['message']);",
                           "});"
                         ]
@@ -532,8 +532,8 @@
                       "script": {
                         "type": "text/javascript",
                         "exec": [
-                          "pm.test('202 Accepted, exactly like a new registration (a taken name is not revealed)', () => {",
-                          "  pm.response.to.have.status(202);",
+                          "pm.test('201 Created, exactly like a new registration (a taken name is not revealed)', () => {",
+                          "  pm.response.to.have.status(201);",
                           "  pm.expect(Object.keys(pm.response.json().data)).to.eql(['message']);",
                           "});"
                         ]
@@ -571,8 +571,8 @@
                       "script": {
                         "type": "text/javascript",
                         "exec": [
-                          "pm.test('202 Accepted, exactly like a new registration (a taken name is not revealed)', () => {",
-                          "  pm.response.to.have.status(202);",
+                          "pm.test('201 Created, exactly like a new registration (a taken name is not revealed)', () => {",
+                          "  pm.response.to.have.status(201);",
                           "  pm.expect(Object.keys(pm.response.json().data)).to.eql(['message']);",
                           "});"
                         ]

@@ -22,6 +22,8 @@ class TokenPurgeJob {
   private final RefreshTokenRepository refreshTokens;
   private final PasswordResetTokenRepository resetTokens;
   private final LoginThrottle throttle;
+  private final com.aerotrace.identity.repository.AppUserRepository users;
+  private final com.aerotrace.identity.verification.VerificationProperties verification;
   private final Clock clock;
 
   @Scheduled(
@@ -35,6 +37,13 @@ class TokenPurgeJob {
     int refresh = refreshTokens.deleteExpiredBefore(cutoff);
     int reset = resetTokens.deleteExpiredBefore(cutoff);
     int counters = throttle.purge(now.minus(AuthConstants.THROTTLE_RETENTION), now);
+    // An account that never proved its address gives its username and email back.
+    int unverified =
+        users.deleteUnverifiedCreatedBefore(
+            now.minus(verification.tokenTtl()).minus(AuthConstants.UNVERIFIED_GRACE));
+    if (unverified > 0) {
+      log.info("Deleted {} accounts that never verified their address", unverified);
+    }
     if (refresh + reset + counters > 0) {
       log.info(
           "Purged {} refresh tokens, {} password reset tokens and {} attempt counters",

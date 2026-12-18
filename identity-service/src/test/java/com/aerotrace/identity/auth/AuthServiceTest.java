@@ -3,6 +3,7 @@ package com.aerotrace.identity.auth;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -24,23 +25,30 @@ import com.aerotrace.identity.model.dto.request.LoginRequest;
 import com.aerotrace.identity.model.dto.request.LogoutRequest;
 import com.aerotrace.identity.model.dto.request.RefreshTokenRequest;
 import com.aerotrace.identity.model.dto.request.RegisterRequest;
+import com.aerotrace.identity.model.dto.request.ResendVerificationRequest;
 import com.aerotrace.identity.model.dto.request.ResetPasswordRequest;
+import com.aerotrace.identity.model.dto.request.VerifyEmailRequest;
 import com.aerotrace.identity.model.dto.response.ForgotPasswordResponse;
+import com.aerotrace.identity.model.dto.response.MessageResponse;
 import com.aerotrace.identity.model.dto.response.RegisteredUserResponse;
 import com.aerotrace.identity.model.dto.response.RegistrationAcceptedResponse;
 import com.aerotrace.identity.model.dto.response.TokenResponse;
 import com.aerotrace.identity.model.entity.AppUserEntity;
+import com.aerotrace.identity.model.entity.EmailVerificationTokenEntity;
 import com.aerotrace.identity.model.entity.PasswordResetTokenEntity;
 import com.aerotrace.identity.model.entity.RefreshTokenEntity;
 import com.aerotrace.identity.model.mapper.IdentityMapperImpl;
 import com.aerotrace.identity.policy.AuthorizationPolicy;
 import com.aerotrace.identity.repository.AppUserRepository;
+import com.aerotrace.identity.repository.EmailVerificationTokenRepository;
 import com.aerotrace.identity.repository.PasswordResetTokenRepository;
 import com.aerotrace.identity.repository.RefreshTokenRepository;
 import com.aerotrace.identity.security.jwt.JwtTokenService;
 import com.aerotrace.identity.support.MutableClock;
 import com.aerotrace.identity.user.UserService;
 import com.aerotrace.identity.util.TokenHashUtils;
+import com.aerotrace.identity.verification.VerificationMailer;
+import com.aerotrace.identity.verification.VerificationProperties;
 import io.jsonwebtoken.JwtException;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import java.time.Duration;
@@ -66,6 +74,8 @@ class AuthServiceTest extends AbstractBaseServiceTest {
   @Mock private JwtTokenService jwtTokens;
   @Mock private AuthAuditLog audit;
   @Mock private LoginThrottle throttle;
+  @Mock private EmailVerificationTokenRepository verificationTokens;
+  @Mock private VerificationMailer mailer;
 
   private final MutableClock clock = new MutableClock(NOW);
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
@@ -136,7 +146,10 @@ class AuthServiceTest extends AbstractBaseServiceTest {
         new IdentityMapperImpl(),
         meters,
         clock,
-        TransactionOperations.withoutTransaction());
+        TransactionOperations.withoutTransaction(),
+        verificationTokens,
+        new VerificationProperties(true, Duration.ofHours(24)),
+        mailer);
   }
 
   private static RegisterRequest register(Role role) {
@@ -152,25 +165,172 @@ class AuthServiceTest extends AbstractBaseServiceTest {
 
   @Test
   void shouldRegisterAPassengerWithoutAnyToken() {
-    when(users.createIfAbsent(any(), any(), any(), any(), any())).thenReturn(Optional.of(jane));
+    when(users.createIfAbsent(any(), any(), any(), any(), any(), anyBoolean()))
+        .thenReturn(Optional.of(jane));
 
     RegistrationAcceptedResponse response = service.registerPassenger(register(null));
 
     assertThat(response.message()).isEqualTo(ApiMessages.REGISTRATION_ACCEPTED);
+    // Not verified yet: the account cannot sign in until the mail's token is used.
     verify(users)
-        .createIfAbsent("jane", "jane@example.com", "Jane Doe", PASSWORD, Set.of(Role.PASSENGER));
+        .createIfAbsent(
+            "jane", "jane@example.com", "Jane Doe", PASSWORD, Set.of(Role.PASSENGER), false);
     verify(audit).record(AuthEventType.USER_REGISTERED, AuthOutcome.SUCCESS, "jane", jane.id());
   }
 
   @Test
   void shouldAnswerAPassengerRegistrationOfATakenNameLikeANewOneAndAuditItWithoutTheName() {
-    when(users.createIfAbsent(any(), any(), any(), any(), any())).thenReturn(Optional.empty());
+    when(users.createIfAbsent(any(), any(), any(), any(), any(), anyBoolean()))
+        .thenReturn(Optional.empty());
 
     RegistrationAcceptedResponse response = service.registerPassenger(register(null));
 
     assertThat(response)
         .isEqualTo(new RegistrationAcceptedResponse(ApiMessages.REGISTRATION_ACCEPTED));
     verify(audit).record(AuthEventType.REGISTRATION_IGNORED, AuthOutcome.FAILURE, null, null);
+  }
+
+  @Test
+  void shouldMailAHashedOneTimeTokenToTheNewAccountsAddress() {
+    when(users.createIfAbsent(any(), any(), any(), any(), any(), anyBoolean()))
+        .thenReturn(Optional.of(jane));
+
+    service.registerPassenger(
+        new RegisterRequest("jane", "Jane@Example.com", PASSWORD, "Jane Doe", null));
+
+    ArgumentCaptor<String> token = ArgumentCaptor.forClass(String.class);
+    verify(mailer)
+        .send(
+            eq(jane.id()),
+            eq("jane@example.com"),
+            token.capture(),
+            eq(NOW.plus(Duration.ofHours(24))));
+    ArgumentCaptor<EmailVerificationTokenEntity> stored =
+        ArgumentCaptor.forClass(EmailVerificationTokenEntity.class);
+    verify(verificationTokens).save(stored.capture());
+    assertThat(stored.getValue().getTokenHash()).isEqualTo(TokenHashUtils.sha256(token.getValue()));
+    assertThat(stored.getValue().getTokenHash()).isNotEqualTo(token.getValue());
+  }
+
+  @Test
+  void shouldSendNothingForATakenName() {
+    when(users.createIfAbsent(any(), any(), any(), any(), any(), anyBoolean()))
+        .thenReturn(Optional.empty());
+
+    service.registerPassenger(register(null));
+
+    verify(mailer, never()).send(any(), any(), any(), any());
+    verify(verificationTokens, never()).save(any());
+  }
+
+  @Test
+  void shouldCreateAVerifiedAccountAndSendNoMailWhenVerificationIsOff() {
+    AuthService off = serviceWith(new VerificationProperties(false, Duration.ofHours(24)));
+    when(users.createIfAbsent(any(), any(), any(), any(), any(), anyBoolean()))
+        .thenReturn(Optional.of(jane));
+
+    off.registerPassenger(register(null));
+
+    verify(users)
+        .createIfAbsent(
+            "jane", "jane@example.com", "Jane Doe", PASSWORD, Set.of(Role.PASSENGER), true);
+    verify(mailer, never()).send(any(), any(), any(), any());
+  }
+
+  private AuthService serviceWith(VerificationProperties verificationProperties) {
+    return new AuthService(
+        users,
+        userRepository,
+        refreshTokens,
+        resetTokens,
+        jwtTokens,
+        new AuthorizationPolicy(),
+        audit,
+        throttle,
+        properties,
+        new IdentityMapperImpl(),
+        meters,
+        clock,
+        TransactionOperations.withoutTransaction(),
+        verificationTokens,
+        verificationProperties,
+        mailer);
+  }
+
+  // ---- email verification ----
+
+  private String storedVerificationToken(Instant expiresAt, boolean used) {
+    String raw = TokenHashUtils.randomToken();
+    EmailVerificationTokenEntity stored =
+        new EmailVerificationTokenEntity(janeEntity, TokenHashUtils.sha256(raw), expiresAt, NOW);
+    if (used) {
+      org.springframework.test.util.ReflectionTestUtils.setField(stored, "usedAt", NOW);
+    }
+    when(verificationTokens.findByTokenHash(TokenHashUtils.sha256(raw)))
+        .thenReturn(Optional.of(stored));
+    return raw;
+  }
+
+  @Test
+  void shouldVerifyTheAddressOnceWithTheMailedToken() {
+    String raw = storedVerificationToken(NOW.plusSeconds(60), false);
+    when(verificationTokens.markUsed(any(), eq(NOW))).thenReturn(1);
+
+    MessageResponse response = service.verifyEmail(new VerifyEmailRequest(raw));
+
+    assertThat(response.message()).isEqualTo(ApiMessages.EMAIL_VERIFIED);
+    verify(users).markEmailVerified(jane.id());
+    verify(audit).record(AuthEventType.EMAIL_VERIFIED, AuthOutcome.SUCCESS, "jane", jane.id());
+  }
+
+  @Test
+  void shouldGiveTheSameRefusalForAnUnknownUsedExpiredOrRacedVerificationToken() {
+    when(verificationTokens.findByTokenHash(any())).thenReturn(Optional.empty());
+    String used = storedVerificationToken(NOW.plusSeconds(60), true);
+    String expired = storedVerificationToken(NOW, false);
+    String raced = storedVerificationToken(NOW.plusSeconds(60), false);
+    when(verificationTokens.markUsed(any(), any())).thenReturn(0);
+
+    for (String token : new String[] {"never-issued", used, expired, raced}) {
+      assertFails(
+          () -> service.verifyEmail(new VerifyEmailRequest(token)), ErrorCode.VALIDATION_ERROR);
+    }
+    verify(users, never()).markEmailVerified(any());
+  }
+
+  @Test
+  void shouldMailANewTokenToAnAccountThatStillNeedsVerifying() {
+    when(users.findUnverified("Jane"))
+        .thenReturn(Optional.of(new UserService.Unverified(jane.id(), "jane@example.com")));
+
+    MessageResponse response = service.resendVerification(new ResendVerificationRequest("Jane"));
+
+    assertThat(response.message()).isEqualTo(ApiMessages.VERIFICATION_RESEND_ACCEPTED);
+    verify(verificationTokens).invalidateAllForUser(jane.id(), NOW);
+    verify(mailer).send(eq(jane.id()), eq("jane@example.com"), anyString(), any());
+  }
+
+  @Test
+  void shouldAnswerAResendForAnUnknownOrVerifiedAccountLikeAKnownOne() {
+    when(users.findUnverified(any())).thenReturn(Optional.empty());
+
+    MessageResponse response = service.resendVerification(new ResendVerificationRequest("ghost"));
+
+    assertThat(response.message()).isEqualTo(ApiMessages.VERIFICATION_RESEND_ACCEPTED);
+    verify(mailer, never()).send(any(), any(), any(), any());
+  }
+
+  @Test
+  void shouldCountResendsPerTypedNameAndRefuseOnceLocked() {
+    when(throttle.lockedUntil(LoginThrottle.Scope.VERIFICATION_RESEND, "jane", NOW))
+        .thenReturn(Optional.of(NOW.plus(FIFTEEN_MINUTES)));
+
+    assertFails(
+        () -> service.resendVerification(new ResendVerificationRequest("jane")),
+        ErrorCode.RATE_LIMITED);
+
+    verify(users, never()).findUnverified(any());
+    verify(mailer, never()).send(any(), any(), any(), any());
   }
 
   @Test
