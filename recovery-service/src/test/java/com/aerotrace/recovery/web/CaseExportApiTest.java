@@ -51,7 +51,7 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 /**
- * The internal case export (#28) through the real application and a real PostgreSQL: keyset paging
+ * The internal case export (#27) through the real application and a real PostgreSQL: keyset paging
  * without gaps or repeats, the service token, read-only, and the revision 2 fields. The database is
  * shared with other tests, so the assertions are about this test's own cases.
  */

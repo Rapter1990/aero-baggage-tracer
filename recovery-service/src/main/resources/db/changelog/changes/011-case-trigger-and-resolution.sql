@@ -1,7 +1,7 @@
 --liquibase formatted sql
 
 --changeset recovery:011-case-trigger-and-resolution
--- Case event revision 2 and the internal export (#28) carry what opened a case and when it was
+-- Case event revision 2 and the internal export (#27) carry what opened a case and when it was
 -- resolved. Both are owned here and written once: case_trigger when the case is opened,
 -- resolved_at when it reaches RESOLVED (never for CANCELLED or CLOSED_AS_UNRECOVERABLE).
 --

@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * {@code GET /internal/v1/export/bags?after=&size=}: every bag in {@code bagTag} order with its
- * legs and latest accepted scan, for the search-service's rebuild (#27). Service token only (see
+ * legs and latest accepted scan, for the search-service's rebuild (#26). Service token only (see
  * {@code SecurityConfig}), no gateway route, not in the public OpenAPI document.
  */
 @Hidden

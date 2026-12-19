@@ -139,7 +139,7 @@ class RateLimitAndRoutesTest extends GatewayTestBase {
   }
 
   /**
-   * The internal export endpoints of the owning services (#27, #28) are for service callers inside
+   * The internal export endpoints of the owning services (#26, #27) are for service callers inside
    * the network only: no route may reach {@code /internal/**}, and the gateway refuses it itself.
    */
   @Test

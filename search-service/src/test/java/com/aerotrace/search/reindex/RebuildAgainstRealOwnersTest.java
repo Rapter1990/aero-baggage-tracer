@@ -56,7 +56,7 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>Everything on the path is real: the search-service (this Spring context, with its real {@link
  * HttpSourceExportClient}, rebuild job, indexer and Kafka listeners) rebuilds a real Elasticsearch
  * (the pinned Testcontainers image) from the real {@code GET /internal/v1/export/...} endpoints of
- * the packaged recovery-service (#28) and journey-service (#27), running as their own processes on
+ * the packaged recovery-service (#27) and journey-service (#26), running as their own processes on
  * a real PostgreSQL ({@link RealOwners}) and publishing their events through their outboxes to the
  * real Kafka this context consumes. The source data is created through the owners' public APIs
  * (more cases and bags than one export page, cases at different versions), so the versions are the

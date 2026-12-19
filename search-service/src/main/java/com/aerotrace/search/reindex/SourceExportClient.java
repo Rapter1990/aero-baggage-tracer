@@ -10,7 +10,7 @@ import com.aerotrace.common.export.ExportPage;
  * could change the source.
  *
  * <p>The real implementation ({@link HttpSourceExportClient}) calls the internal export endpoints
- * of the journey-service (#27, bags) and the recovery-service (#28, cases). The pages and their
+ * of the journey-service (#26, bags) and the recovery-service (#27, cases). The pages and their
  * items are the shared contract types of common-module ({@link ExportPage}, {@link
  * CaseChangedPayload}, {@link BagExport}), the same ones the owners write: one source of truth.
  */
