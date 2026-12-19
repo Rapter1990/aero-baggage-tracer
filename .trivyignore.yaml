@@ -8,4 +8,4 @@ secrets:
   - id: private-key
     paths:
       - "identity-service/src/main/resources/keys/private.pem"
-    statement: "Development signing key, removed by the "Hardened Docker Compose defaults" follow-up; never used outside local development"
+    statement: "Development signing key, removed by the Hardened Docker Compose defaults follow-up; never used outside local development"
