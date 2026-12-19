@@ -146,7 +146,7 @@ class ReviewHardeningTest extends AbstractApiTest {
   void anEventTheBrokerRefusesForGoodIsSetAsideAndTheOnesBehindItAreStillSent() throws Exception {
     String poison = registeredBag(newPassengerRef());
     String healthy = registeredBag(newPassengerRef());
-    // Their registration events (#27) go first; the scans are the events under test.
+    // Their registration events (#26) go first; the scans are the events under test.
     drain();
     scanOnce(poison);
     scanOnce(healthy);

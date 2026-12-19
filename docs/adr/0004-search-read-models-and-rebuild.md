@@ -1,6 +1,6 @@
 # ADR 0004: Search read models and rebuild
 
-Status: proposed (search-service, issue #13; follow-ups #27 and #28, built, and a bullet in #15)
+Status: proposed (search-service, issue #13; follow-ups #26 and #27, built, and a bullet in #15)
 
 ## Context
 
@@ -15,11 +15,11 @@ A review of the code before the build found four gaps:
 
 ## Decision
 
-1. **Rebuild sources (AT-18).** Each owning service exports its own current state through an internal, read-only, keyset-paged endpoint (`GET /internal/v1/export/...?after=&size=`), authenticated with a service token like capacity's `X-Service-Token`, and with no gateway route: journey-service exports bags with their legs (#27), recovery-service exports cases with `version`, `openedAt` and `resolvedAt` (#28). Risk level has no database owner (risk-streams keeps it in a KTable), so `baggage.risk.changed.v1` becomes `cleanup.policy=compact,delete` with a long retention (its key `bagTag:legId` suits compaction; #15) and a rebuild replays it from offset 0. A rebuild never reads another service's database and never relies on the 7-day topics. **Accepted limit:** hourly risk history older than the retention window cannot be rebuilt.
+1. **Rebuild sources (AT-18).** Each owning service exports its own current state through an internal, read-only, keyset-paged endpoint (`GET /internal/v1/export/...?after=&size=`), authenticated with a service token like capacity's `X-Service-Token`, and with no gateway route: journey-service exports bags with their legs (#26), recovery-service exports cases with `version`, `openedAt` and `resolvedAt` (#27). Risk level has no database owner (risk-streams keeps it in a KTable), so `baggage.risk.changed.v1` becomes `cleanup.policy=compact,delete` with a long retention (its key `bagTag:legId` suits compaction; #15) and a rebuild replays it from offset 0. A rebuild never reads another service's database and never relies on the 7-day topics. **Accepted limit:** hourly risk history older than the retention window cannot be rebuilt.
 2. **"Source untouched" means** the reconciler issues only `GET`s and consumes only from Kafka; it writes nothing to the source schemas, their outboxes or Kafka topics; source row counts and checksums are identical before and after.
 3. **Events.** No enrichment calls from the search-service. The producers add what consumers need, additively (`EventEnvelope` schema revision, never an edit in place):
-   - `CaseChangedPayload` revision 2 adds `openedAt`, `resolvedAt`, `trigger` (`RISK`, `SCANNER_ANOMALY`, `MANUAL`) and `assignedTo`, and `CASE_EVENT_SCHEMA_VERSION` moves from 1 to 2 (#28);
-   - journey-service publishes `baggage.bag.registered.v1` (key `bagTag`, added to `Topics.ALL`) with the itinerary snapshot per leg: `legId`, `flightNumber`, `airline`, `origin`, `destination`, `departureAt` (#27). The airline is the validated carrier prefix of the flight number, written down as a rule, not guessed by consumers.
+   - `CaseChangedPayload` revision 2 adds `openedAt`, `resolvedAt`, `trigger` (`RISK`, `SCANNER_ANOMALY`, `MANUAL`) and `assignedTo`, and `CASE_EVENT_SCHEMA_VERSION` moves from 1 to 2 (#27);
+   - journey-service publishes `baggage.bag.registered.v1` (key `bagTag`, added to `Topics.ALL`) with the itinerary snapshot per leg: `legId`, `flightNumber`, `airline`, `origin`, `destination`, `departureAt` (#26). The airline is the validated carrier prefix of the flight number, written down as a rule, not guessed by consumers.
 4. **Indexes and ids.**
    - `cases`: one document per case, `_id = caseId`, fed by `recovery.case.changed.v1`. Leg attributes (airport, airline, flight) come from a search-owned leg lookup keyed by `legId`, filled from `baggage.bag.registered.v1`; when the leg arrives after the case, the case is written again with its own version (see "Deviations").
    - `journeys`: one document per bag with nested legs, `_id = bagTag`, fed by `baggage.bag.registered.v1`, `baggage.scan.received.v1` and `baggage.risk.changed.v1`.
@@ -55,7 +55,7 @@ The build differs from the decisions above where review or the code showed a bet
 - **Compose image tag.** Both Compose files name `docker.elastic.co/elasticsearch/elasticsearch:9.5.6`, the newest release on https://www.docker.elastic.co/r/elasticsearch. `latest` was tried at the maintainer's request, but Elastic publishes no `latest` tag for this image (nor does Docker's official or hardened image): the pull failed with `manifest unknown` and, because one failed pull aborts the whole `docker compose up`, nothing started (not even Kafka, Redis or Postgres). The Java client and the Testcontainers image stay at 9.2.8; a 9.2 client against a 9.5 server is supported by Elastic.
 - **Safety additions to decision 6:** lock renewals and releases are conditional on the holder; a job that loses its lock stops without swapping; the job taking over an expired lease fails the abandoned job and discards its unread indexes; exports must advance, have a page cap, a body-size cap and a job deadline.
 
-## What #27 and #28 changed
+## What #26 and #27 changed
 
 The owners' side was built after the search-service, in the same branch; these points refine decisions 1 to 3 and the deviations above:
 
@@ -71,11 +71,11 @@ The owners' side was built after the search-service, in the same branch; these p
 ## Consequences
 
 - #13 can pass AT-18 for more than the last 7 days and prove "no duplicates" with a Testcontainer; its text is rewritten accordingly.
-- The scope of closed #9 and #11 grows (#27, #28), and #15 gains the compaction and the new topic. #13 cannot be finished before them, and "lag visible in Grafana" waits for #19.
+- The scope of closed #9 and #11 grows (#26, #27), and #15 gains the compaction and the new topic. #13 cannot be finished before them, and "lag visible in Grafana" waits for #19.
 - Journey and case events grow by a few fields; old events read the new fields as `null`, so consumers must tolerate that.
 - Hourly risk history older than the compacted topic's retention cannot be rebuilt.
 - A search outage never affects the services that own the data: the index is derived and can be dropped and rebuilt.
-- Recovery's consumers dropped the correlation id (they never set it in the logging context); the search-service does not repeat that, and #28 closed the gap in the recovery-service.
+- Recovery's consumers dropped the correlation id (they never set it in the logging context); the search-service does not repeat that, and #27 closed the gap in the recovery-service.
 
 ## Alternatives considered
 

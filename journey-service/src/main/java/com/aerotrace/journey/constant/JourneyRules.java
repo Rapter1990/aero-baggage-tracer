@@ -38,7 +38,7 @@ public final class JourneyRules {
   private static final Pattern FLIGHT = Pattern.compile(FLIGHT_PATTERN);
 
   /**
-   * The airline of a leg (#27): the two-character IATA airline designator its validated flight
+   * The airline of a leg (#26): the two-character IATA airline designator its validated flight
    * number starts with ({@link #FLIGHT_PATTERN}: two letters or digits, then one to four digits and
    * an optional suffix letter), so {@code TK1981} is {@code TK} and {@code 4U8} is {@code 4U}. The
    * journey-service decides it once, at registration, and publishes it; consumers never guess.

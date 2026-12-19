@@ -3,7 +3,7 @@
 Derived from the AeroTrace case study; its business rules and acceptance tests are in `docs/requirements/`. Each `##` section is one issue (title = heading).
 Suggested labels in `[brackets]`. Section numbers (§), BR-xx and AT-xx refer to the case study; their exact wording and the owning issue of each are in `docs/requirements/`.
 
-**Suggested build order:** #1 → #2 → #3 → #4 → #5 → #6 → #8 → #7 → #9/#10/#11 (parallel) → #12 → #27/#28 → #13 → #14–#20 (cross-cutting, start early) → #21–#23 → #24 → #25 (auth and session hardening, follow-ups of #8).
+**Suggested build order:** #1 → #2 → #3 → #4 → #5 → #6 → #8 → #7 → #9/#10/#11 (parallel) → #12 → #26/#27 → #13 → #14–#20 (cross-cutting, start early) → #21–#23 → #24 → #25 (auth and session hardening, follow-ups of #8).
 
 ---
 
@@ -289,7 +289,7 @@ Finite recovery cart / flight / bag-slot capacity with atomic reservations.
 ---
 
 ## #13 Define Search Service (Elasticsearch)
-`[module:search] [priority:p1]` · Depends on #4, #8, #9, #10, #11, #15, #17, #27, #28 (and #19 for the Grafana criterion) · Spec §5.4, §12 · ADR `docs/adr/0004-search-read-models-and-rebuild.md`
+`[module:search] [priority:p1]` · Depends on #4, #8, #9, #10, #11, #15, #17, #26, #27 (and #19 for the Grafana criterion) · Spec §5.4, §12 · ADR `docs/adr/0004-search-read-models-and-rebuild.md`
 
 **Description**
 Elasticsearch read models for journey and case search. Derived data: it can be dropped and rebuilt from the owning services (AT-18) and never writes to them.
@@ -297,7 +297,7 @@ Elasticsearch read models for journey and case search. Derived data: it can be d
 **Scope**
 - Indexer: consume `recovery.case.changed.v1` (revision 2), `baggage.bag.registered.v1`, `baggage.scan.received.v1` and `baggage.risk.changed.v1`; `cases` (`_id = caseId`, external version = payload `version`) and `journeys` (`_id = bagTag`, scripted upsert guarded by event time) indexes from a strict index template; an Elasticsearch `409` is a duplicate, not an error; offset committed after the bulk is acknowledged; poison events go to `baggage.dead-letter.v1`; the envelope `correlationId` is restored, never generated.
 - `GET /api/v1/search/bags`: optional AND-combined filters `bagTag`, `airport`, `airline`, `flight`, `riskLevel`, `caseState`; `size` default 20, maximum 100 (out of range is `400`); sort `updatedAt desc` then a stored `docId`; opaque signed cursor over a point-in-time (`search_after`); `ApiResponse{items, size, nextCursor, hasMore}`.
-- Rebuild/reconcile: `POST /api/v1/admin/search/reindex` (ADMIN, `Idempotency-Key`, `202` + `jobId`, `409 REINDEX_IN_PROGRESS`) and `GET .../reindex/{jobId}`. Source: the export endpoints of #27 and #28 and the compacted risk topic (#15); only `GET`s and consumption, source untouched. Dual-alias swap (`*-read`, `*-live`), atomic `_aliases`, old index deleted after the point-in-time keep-alive.
+- Rebuild/reconcile: `POST /api/v1/admin/search/reindex` (ADMIN, `Idempotency-Key`, `202` + `jobId`, `409 REINDEX_IN_PROGRESS`) and `GET .../reindex/{jobId}`. Source: the export endpoints of #26 and #27 and the compacted risk topic (#15); only `GET`s and consumption, source untouched. Dual-alias swap (`*-read`, `*-live`), atomic `_aliases`, old index deleted after the point-in-time keep-alive.
 - Indexing lag: `search.index.lag`, `search.index.lag.events`, `search.index.events`, `search.index.delay`; `GET /api/v1/search/index/status` (DISPATCHER, ADMIN).
 - `GET /api/v1/reports/airport/{iata}?from=&to=`: hourly UTC buckets over `[from, to)` (maximum 31 days, zero-filled) with risky bags, resolved recoveries, retries and mean resolution time as defined in the ADR; `indexedThrough` and `lagSeconds` in the response; unknown airport with no data is `200`.
 - Gateway routes `/api/v1/search/**` and `/api/v1/admin/search/**`; roles: `AGENT`, `DISPATCHER`, `ADMIN` search and report, `PASSENGER` always `403` (no `passengerRef` in the index); new error codes `SEARCH_UNAVAILABLE` (503), `REINDEX_IN_PROGRESS` (409).
@@ -385,7 +385,7 @@ Idempotent in-app notifications and delivery status; external provider mocked.
 - Sample seed data (a journey and the capacity it needs, created through the APIs with the dev accounts) by a Python script run on the host, not a Compose service, and one startup command that works in both PowerShell and Bash: `docker compose up -d` (no wrapper script).
 - Duplicate/late scan demo through the gateway. `kafka/replay/replay.ps1` writes straight to Kafka, which the journey-service does not consume: keep it for the downstream consumers and say so in `kafka/replay/README.md`.
 - If an example env file is shipped, un-ignore it (`.gitignore` ignores `.env.example`).
-- Out of scope: publishing images (#20), hardened defaults and image pinning (#26), dashboards, alerts and tracing (#19). Kubernetes/Minikube is not part of this project; Docker Compose is the only runtime.
+- Out of scope: publishing images (#20), hardened defaults and image pinning (a later follow-up), dashboards, alerts and tracing (#19). Kubernetes/Minikube is not part of this project; Docker Compose is the only runtime.
 
 **Acceptance criteria**
 - [x] On a clean clone with no `.env`, no registry login and no local AeroTrace images, `docker compose up -d` builds the working tree and starts `docker-compose.yml`.
@@ -550,29 +550,7 @@ Gaps left in PR#8: refresh sessions slide forever, access tokens cannot be revok
 
 ---
 
-## #26 Hardened Docker Compose defaults
-`[devops] [security] [priority:p2]` · Follow-up of #8 (PR#8) · Depends on #17
-
-**Description**
-`docker-compose.yml` publishes Eureka (8761), config-server (1111), Prometheus (9090), Grafana (3000) and the gateway (8080) on all interfaces with default credentials (`eureka`, `admin/grafana`). Anyone who can reach the host can register a fake `identity-service` in Eureka and receive login traffic. Images use floating tags, the identity-service runs `curl` only for its health check, and its database user needs `CREATE` on the database for the schema init SQL.
-
-**Scope**
-- Required secrets without defaults (`EUREKA_PASSWORD`, `GRAFANA_ADMIN_PASSWORD`) or a documented, clearly marked development override; ports for internal tools published only when asked for.
-- The identity-service signing key (identity-service/src/main/resources/keys/private.pem) is a development key committed and packaged into the image: take it out of src/main (keep a test key under src/test) and supply it only through IDENTITY_JWT_PRIVATE_KEY_LOCATION; Compose generates or mounts a development key.
-- Prometheus, Alertmanager, Mailpit and Grafana are open on all interfaces without authentication (Grafana can read all logs and traces); same remedy as above.
-- Pin base and infrastructure images by digest; non-root users, `read_only`, `cap_drop: [ALL]`, `no-new-privileges` for service containers; a JRE-native health check instead of `curl`.
-- Create the `identity` schema with a one-time migration or admin user and run the service with a least-privilege database role.
-- Run the Postman collection (`postman/`) with newman against the composed stack as a smoke test, including the gateway-to-identity path.
-
-**Acceptance criteria**
-- [ ] `docker compose up` fails fast without the required secrets, or starts with loopback-only ports when the development override is used.
-- [ ] Images are pinned and containers run as non-root with a read-only filesystem where possible.
-- [ ] The identity-service starts with a database role that cannot create objects outside its schema.
-- [ ] The newman smoke test passes against the composed stack.
-
----
-
-## #27 Journey: internal bag export and bag-registered event
+## #26 Journey: internal bag export and bag-registered event
 `[module:journey] [priority:p1]` · Follow-up of #9 · Needed by #13 · ADR `docs/adr/0004-search-read-models-and-rebuild.md`
 
 **Description**
@@ -590,7 +568,7 @@ The search-service must be rebuildable from the journey-service without reading 
 
 ---
 
-## #28 Recovery: internal case export and case-changed revision 2
+## #27 Recovery: internal case export and case-changed revision 2
 `[module:recovery] [priority:p1]` · Follow-up of #11 · Needed by #13 · ADR `docs/adr/0004-search-read-models-and-rebuild.md`
 
 **Description**

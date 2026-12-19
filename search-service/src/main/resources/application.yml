@@ -85,7 +85,7 @@ aerotrace:
       # How long an Idempotency-Key names its job.
       key-ttl: ${SEARCH_REINDEX_KEY_TTL:24h}
     export:
-      # The internal export endpoints of the owning services (#27, #28); never through the gateway.
+      # The internal export endpoints of the owning services (#26, #27); never through the gateway.
       journey-url: ${JOURNEY_SERVICE_URL:http://localhost:1113}
       recovery-url: ${RECOVERY_SERVICE_URL:http://localhost:1115}
       # Shared secret the export endpoints accept. No default: empty sends none.

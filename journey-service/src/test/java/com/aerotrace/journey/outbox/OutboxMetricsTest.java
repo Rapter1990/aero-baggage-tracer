@@ -86,7 +86,7 @@ class OutboxMetricsTest extends AbstractApiTest {
     while (relay.publishPending() > 0) {}
   }
 
-  /** Registers bags; each registration queues its own event (#27), drained by the caller. */
+  /** Registers bags; each registration queues its own event (#26), drained by the caller. */
   private List<String> registeredBags(int count) throws Exception {
     List<String> bags = new java.util.ArrayList<>();
     for (int i = 0; i < count; i++) {

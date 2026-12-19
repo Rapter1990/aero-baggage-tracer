@@ -7,7 +7,7 @@ import com.aerotrace.journey.constant.JourneyRules;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-/** The airline of a leg is the carrier prefix of its validated flight number (#27). */
+/** The airline of a leg is the carrier prefix of its validated flight number (#26). */
 class AirlineRuleTest {
 
   @Test

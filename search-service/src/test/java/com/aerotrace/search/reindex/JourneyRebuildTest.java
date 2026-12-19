@@ -45,8 +45,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Rebuilding everything: journeys from the bag export (stand-in for #27), their cases from the case
- * export (stand-in for #28) and their risk from a replay of {@code baggage.risk.changed.v1} on a
+ * Rebuilding everything: journeys from the bag export (stand-in for #26), their cases from the case
+ * export (stand-in for #27) and their risk from a replay of {@code baggage.risk.changed.v1} on a
  * real Kafka; the read aliases of both families move, every exported bag is checked to be in the
  * new index, and a rebuilt journey sorts like the live-built one.
  *
