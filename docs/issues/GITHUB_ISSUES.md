@@ -3,7 +3,7 @@
 Derived from the AeroTrace case study; its business rules and acceptance tests are in `docs/requirements/`. Each `##` section is one issue (title = heading).
 Suggested labels in `[brackets]`. Section numbers (§), BR-xx and AT-xx refer to the case study; their exact wording and the owning issue of each are in `docs/requirements/`.
 
-**Suggested build order:** #1 → #2 → #3 → #4 → #5 → #6 → #8 → #7 → #9/#10/#11 (parallel) → #12 → #26/#27 → #13 → #14–#20 (cross-cutting, start early) → #21–#23 → #24 → #25 (auth and session hardening, follow-ups of #8).
+**Suggested build order:** #1 → #2 → #3 → #4 → #5 → #6 → #8 → #7 → #9/#10/#11 (parallel) → #12 → #13 → #14–#20 (cross-cutting, start early) → #21–#23 → #24 → #25 (auth and session hardening, follow-ups of #8).
 
 ---
 
@@ -289,7 +289,7 @@ Finite recovery cart / flight / bag-slot capacity with atomic reservations.
 ---
 
 ## #13 Define Search Service (Elasticsearch)
-`[module:search] [priority:p1]` · Depends on #4, #8, #9, #10, #11, #15, #17, #26, #27 (and #19 for the Grafana criterion) · Spec §5.4, §12 · ADR `docs/adr/0004-search-read-models-and-rebuild.md`
+`[module:search] [priority:p1]` · Depends on #4, #8, #9, #10, #11, #15, #17 (and #19 for the Grafana criterion) · Spec §5.4, §12 · ADR `docs/adr/0004-search-read-models-and-rebuild.md`
 
 **Description**
 Elasticsearch read models for journey and case search. Derived data: it can be dropped and rebuilt from the owning services (AT-18) and never writes to them.
@@ -297,7 +297,7 @@ Elasticsearch read models for journey and case search. Derived data: it can be d
 **Scope**
 - Indexer: consume `recovery.case.changed.v1` (revision 2), `baggage.bag.registered.v1`, `baggage.scan.received.v1` and `baggage.risk.changed.v1`; `cases` (`_id = caseId`, external version = payload `version`) and `journeys` (`_id = bagTag`, scripted upsert guarded by event time) indexes from a strict index template; an Elasticsearch `409` is a duplicate, not an error; offset committed after the bulk is acknowledged; poison events go to `baggage.dead-letter.v1`; the envelope `correlationId` is restored, never generated.
 - `GET /api/v1/search/bags`: optional AND-combined filters `bagTag`, `airport`, `airline`, `flight`, `riskLevel`, `caseState`; `size` default 20, maximum 100 (out of range is `400`); sort `updatedAt desc` then a stored `docId`; opaque signed cursor over a point-in-time (`search_after`); `ApiResponse{items, size, nextCursor, hasMore}`.
-- Rebuild/reconcile: `POST /api/v1/admin/search/reindex` (ADMIN, `Idempotency-Key`, `202` + `jobId`, `409 REINDEX_IN_PROGRESS`) and `GET .../reindex/{jobId}`. Source: the export endpoints of #26 and #27 and the compacted risk topic (#15); only `GET`s and consumption, source untouched. Dual-alias swap (`*-read`, `*-live`), atomic `_aliases`, old index deleted after the point-in-time keep-alive.
+- Rebuild/reconcile: `POST /api/v1/admin/search/reindex` (ADMIN, `Idempotency-Key`, `202` + `jobId`, `409 REINDEX_IN_PROGRESS`) and `GET .../reindex/{jobId}`. Source: the internal export endpoints of the journey-service and recovery-service and the compacted risk topic (#15); only `GET`s and consumption, source untouched. Dual-alias swap (`*-read`, `*-live`), atomic `_aliases`, old index deleted after the point-in-time keep-alive.
 - Indexing lag: `search.index.lag`, `search.index.lag.events`, `search.index.events`, `search.index.delay`; `GET /api/v1/search/index/status` (DISPATCHER, ADMIN).
 - `GET /api/v1/reports/airport/{iata}?from=&to=`: hourly UTC buckets over `[from, to)` (maximum 31 days, zero-filled) with risky bags, resolved recoveries, retries and mean resolution time as defined in the ADR; `indexedThrough` and `lagSeconds` in the response; unknown airport with no data is `200`.
 - Gateway routes `/api/v1/search/**` and `/api/v1/admin/search/**`; roles: `AGENT`, `DISPATCHER`, `ADMIN` search and report, `PASSENGER` always `403` (no `passengerRef` in the index); new error codes `SEARCH_UNAVAILABLE` (503), `REINDEX_IN_PROGRESS` (409).
@@ -547,41 +547,3 @@ Gaps left in PR#8: refresh sessions slide forever, access tokens cannot be revok
 - Access tokens outlive the end of a session by up to their own 15 minutes.
 - `forgot-password` still returns the reset token (dev stub, see the README limitations); it is an enumeration oracle of its own.
 - `tokens_valid_after` (revoking access tokens before they expire) is optional and not built; only staff creation re-checks the database.
-
----
-
-## #26 Journey: internal bag export and bag-registered event
-`[module:journey] [priority:p1]` · Follow-up of #9 · Needed by #13 · ADR `docs/adr/0004-search-read-models-and-rebuild.md`
-
-**Description**
-The search-service must be rebuildable from the journey-service without reading its database (AT-18), and the journey data it filters on (airline, origin, destination) is in no event. The journey-service exports its own state and publishes the itinerary snapshot.
-
-**Scope**
-- `GET /internal/v1/export/bags?after={bagTag}&size=`: keyset-paged, read-only, bounded (`size` maximum 500); returns each bag with its legs (`legId`, `flightNumber`, `airline`, `origin`, `destination`, `departureAt`) and the latest accepted scan (`occurredAt`, `deviceSequence`, airport). Authenticated with a service token (like capacity's `X-Service-Token`); no gateway route; no PII beyond what the journey events already carry.
-- Publish `baggage.bag.registered.v1` (key `bagTag`, via the existing outbox) when a bag is registered, with the itinerary snapshot per leg including `airline` (the validated carrier prefix of the flight number, documented as a rule). Additive: existing events and topics unchanged.
-- Document both in `docs/apis/JOURNEY-API.md`; tests for paging (no gaps or repeats while rows are inserted), the service token, and the event contract.
-
-**Acceptance criteria**
-- [x] The export pages through more bags than one page with no gap and no repeat, and requires the service token (`401`/`403` otherwise); it writes nothing.
-- [x] Registering a bag queues `baggage.bag.registered.v1` once (outbox, idempotent), with the snapshot of every leg.
-- [x] Existing journey tests and contracts still pass; `JOURNEY-API.md` updated.
-
----
-
-## #27 Recovery: internal case export and case-changed revision 2
-`[module:recovery] [priority:p1]` · Follow-up of #11 · Needed by #13 · ADR `docs/adr/0004-search-read-models-and-rebuild.md`
-
-**Description**
-The search-service needs the full case (version, opened and resolved times) both from a bulk export, for the rebuild, and on every case event. `CaseChangedPayload` revision 1 carries only `caseId, bagTag, legId, state, version, reason`, and `GET /recovery-cases` is staff-only, filtered by state only and capped at 100 per page.
-
-**Scope**
-- `GET /internal/v1/export/cases?after={caseId}&size=`: keyset-paged, read-only, bounded; returns the full case including `version`, `openedAt`, `resolvedAt`, `trigger`, `assignedTo`. Service token, no gateway route.
-- `CaseChangedPayload` revision 2, additive: `openedAt`, `resolvedAt`, `trigger` (`RISK`, `SCANNER_ANOMALY`, `MANUAL`), `assignedTo`; `CASE_EVENT_SCHEMA_VERSION` from 1 to 2 per `EventEnvelope`'s rules; old events read the new fields as `null`.
-- Put the envelope `correlationId` into the logging context in the recovery consumers (today it is dropped, so cases opened from risk events carry a null id).
-- Document in `docs/apis/RECOVERY-API.md`; contract tests for revisions 1 and 2.
-
-**Acceptance criteria**
-- [x] The export pages through more cases than one page with no gap and no repeat, and requires the service token; it writes nothing.
-- [x] Every case event carries the revision 2 fields; a consumer reading revision 1 events still works.
-- [x] Case events opened from risk events carry the originating `correlationId`.
-- [x] Existing recovery tests (`RecoveryCaseApiTest`, `KafkaOutageTest` and the rest) still pass; `RECOVERY-API.md` updated.
