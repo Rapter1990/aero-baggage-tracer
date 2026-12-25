@@ -1,6 +1,11 @@
 --liquibase formatted sql
 
+-- The validCheckSum values below are earlier versions of this changeset that differ only in a
+-- comment. Do not edit an applied changeset again, comments included.
+
 --changeset recovery:011-case-trigger-and-resolution
+--validCheckSum: 9:128ff3fa7f51ba3a42a317e07b490c4c
+--validCheckSum: 9:45cf71ffbe19c313dd86639568c2c853
 -- Case event revision 2 and the internal export (#27) carry what opened a case and when it was
 -- resolved. Both are owned here and written once: case_trigger when the case is opened,
 -- resolved_at when it reaches RESOLVED (never for CANCELLED or CLOSED_AS_UNRECOVERABLE).
