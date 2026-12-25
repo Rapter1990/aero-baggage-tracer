@@ -235,7 +235,10 @@ class RiskConsumerKafkaTest extends AbstractRecoveryTest {
         .atMost(Duration.ofSeconds(30))
         .untilAsserted(
             () ->
-                assertThat(snapshots.findById(resource).orElseThrow().getRemainingSlots())
+                // get() fails as an assertion while the event is still on its way, so await retries
+                assertThat(snapshots.findById(resource))
+                    .get()
+                    .extracting(snapshot -> snapshot.getRemainingSlots())
                     .isEqualTo(4));
   }
 
