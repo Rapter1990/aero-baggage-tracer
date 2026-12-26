@@ -80,6 +80,12 @@ Two files in `postman/`:
 | 6 Logout | Revokes the refresh token |
 | 7 Gateway rules | Unexposed paths are refused |
 | 8 Direct (port 1112) | Health and login via `identityUrl` |
+| 9 Email verification | Resend for an unknown account; refused calls |
+
+**End to end - risk to resolution** (run with the Collection Runner)
+
+A high risk scan opens a case by itself, the case is resolved, and a second one is closed as
+unrecoverable. See [Business flow](BUSINESS-FLOW.md#7-end-to-end-risk-to-resolution).
 
 **Journey Service folders** (one per actor, in run order)
 
