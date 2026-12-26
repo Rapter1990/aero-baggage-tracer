@@ -1,4 +1,4 @@
-"""The parent POM pins the libraries whose HIGH CVEs the CI image scan reported (standard library only).
+"""The parent POM pins the libraries whose HIGH or CRITICAL CVEs the CI scans reported (standard library only).
 
     python -m unittest discover -s docker/tools -p "test_*.py"
 
@@ -16,6 +16,13 @@ NS = {"m": "http://maven.apache.org/POM/4.0.0"}
 
 # (groupId, artifactId): first fixed version
 FIXED = {
+    ("org.apache.tomcat.embed", "tomcat-embed-core"): "11.0.29",
+    ("org.apache.tomcat.embed", "tomcat-embed-el"): "11.0.29",
+    ("org.apache.tomcat.embed", "tomcat-embed-websocket"): "11.0.29",
+    ("org.apache.kafka", "kafka-clients"): "4.2.2",
+    ("org.apache.kafka", "kafka-streams"): "4.2.2",
+    ("org.apache.kafka", "kafka-streams-test-utils"): "4.2.2",
+    ("org.apache.httpcomponents.client5", "httpclient5"): "5.6.4",
     ("org.apache.httpcomponents.core5", "httpcore5"): "5.4.3",
     ("org.apache.httpcomponents.core5", "httpcore5-h2"): "5.4.3",
     ("at.yawk.lz4", "lz4-java"): "1.11.4",
