@@ -316,6 +316,8 @@ class ReindexSafetyTest extends AbstractSearchTest {
                         "someone-else",
                         "startedAt",
                         Instant.now().minus(Duration.ofDays(2)).toEpochMilli())));
+    // The first job reports SUCCEEDED before it releases the lock, so a new start could get 409
+    awaitNoLiveRebuildLock(client);
     String fresh = start(old, "CASES");
     assertThat(fresh).isNotEqualTo(jobId);
     finished(fresh);
