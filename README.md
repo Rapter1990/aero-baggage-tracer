@@ -10,7 +10,7 @@ Java 25 / Spring Boot microservices for tracing airport baggage.
 | [Agents](#agents) | Claude Code subagents and skills |
 | [Local configuration](#local-configuration-env) | The `.env` file and all variables |
 | [Docker Compose](#running-the-stack-with-docker-compose) | Start the stack, dev accounts |
-| [API and flows](#api-requests-and-flows) | [Overview](docs/apis/API.md), [identity](docs/apis/IDENTITY-API.md), [journey](docs/apis/JOURNEY-API.md), [recovery](docs/apis/RECOVERY-API.md), [capacity](docs/apis/CAPACITY-API.md), [search](docs/apis/SEARCH-API.md), [notification](docs/apis/NOTIFICATION-API.md) |
+| [API and flows](#api-requests-and-flows) | [Overview](docs/apis/API.md), [business flow](docs/apis/BUSINESS-FLOW.md), [identity](docs/apis/IDENTITY-API.md), [journey](docs/apis/JOURNEY-API.md), [recovery](docs/apis/RECOVERY-API.md), [capacity](docs/apis/CAPACITY-API.md), [search](docs/apis/SEARCH-API.md), [notification](docs/apis/NOTIFICATION-API.md) |
 | [Response format](#api-response-format) | Success and error envelopes |
 | [Rate limits](#rate-limits-and-lockout-of-the-authentication-endpoints) | Gateway limits and login lockout |
 | [Known limitations](#known-limitations-of-the-identity-service) | Weak spots of identity-service |
@@ -369,6 +369,7 @@ SELECT id, 'ADMIN' FROM identity.app_user WHERE username = 'your-username';
 | Document | What it has |
 |---|---|
 | [docs/apis/API.md](docs/apis/API.md) | Overview and the Postman collection |
+| [docs/apis/BUSINESS-FLOW.md](docs/apis/BUSINESS-FLOW.md) | Business flow per service, by role and Postman request |
 | [docs/apis/IDENTITY-API.md](docs/apis/IDENTITY-API.md) | Identity calls, tokens, flows, requests |
 | [docs/apis/JOURNEY-API.md](docs/apis/JOURNEY-API.md) | Journey calls, scans, events, flows, requests |
 | [docs/apis/RECOVERY-API.md](docs/apis/RECOVERY-API.md) | Recovery cases, moves, capacity, policy, events |
